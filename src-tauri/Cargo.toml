@@ -18,6 +18,9 @@ serde = { version = "1", features = ["derive"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }
+
 # Small, fast release binary: this app is meant to stay light in memory and on disk.
 [profile.release]
 codegen-units = 1
