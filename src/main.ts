@@ -9,8 +9,12 @@ import {
   inDesktopApp,
   onCommand,
   onDrawModeChange,
+  onOverlayGeometry,
   onSceneOps,
+  onSceneRequest,
+  onSceneSnapshot,
   onToolState,
+  requestScene,
   requestToolState,
   sendSceneOps,
   type Command,
@@ -182,10 +186,25 @@ if (!inDesktopApp) {
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
 applyToolState(tool);
-void getOverlayGeometry().then((g) => {
-  geometry = g;
+function applyGeometry(next: OverlayGeometry): void {
+  geometry = next;
   resizeCanvas();
-});
+}
+void getOverlayGeometry().then(applyGeometry);
+// Screens can be plugged in, unplugged or rearranged while the app runs; the window itself is
+// moved and resized by the Rust side, which then sends its new place in desktop coordinates.
+void onOverlayGeometry(applyGeometry);
+
+// An overlay opened for a screen plugged in later takes the drawing from the primary overlay.
+// Only the first answer counts; ops that arrive before it are applied as usual, then replaced.
+let sceneReceived = false;
+void onSceneSnapshot((snapshot) => {
+  if (sceneReceived) return;
+  sceneReceived = true;
+  scene.restore(snapshot);
+  requestRender();
+}).then(requestScene);
+void onSceneRequest(() => scene.snapshot());
 
 void onSceneOps((ops) => {
   let changed = false;

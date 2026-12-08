@@ -7,6 +7,19 @@ interface Style {
 }
 
 /**
+ * A whole scene with its undo/redo history, for an overlay that opens later (a screen plugged
+ * in while the app runs). Items are listed once and history refers to them by id, since the
+ * snapshots in the history share most of their items.
+ */
+export interface SceneSnapshot {
+  items: Item[];
+  list: number[];
+  undo: number[][];
+  redo: number[][];
+  nextId: number;
+}
+
+/**
  * Holds every drawn item plus undo/redo history.
  * History stores whole snapshots of the item list; items are immutable once committed,
  * so snapshots share item objects and stay cheap.
@@ -96,6 +109,31 @@ export class Scene {
     this.undoStack.push(this.list);
     this.list = next;
     return true;
+  }
+
+  snapshot(): SceneSnapshot {
+    const items = new Map<number, Item>();
+    const ids = (list: Item[]) =>
+      list.map((item) => {
+        items.set(item.id, item);
+        return item.id;
+      });
+    const list = ids(this.list);
+    const undo = this.undoStack.map(ids);
+    const redo = this.redoStack.map(ids);
+    return { items: [...items.values()], list, undo, redo, nextId: this.nextId };
+  }
+
+  /** Replaces this scene with a snapshot; an item being drawn is dropped. */
+  restore(snapshot: SceneSnapshot): void {
+    const byId = new Map(snapshot.items.map((item) => [item.id, item]));
+    const items = (ids: number[]) => ids.flatMap((id) => byId.get(id) ?? []);
+    this.list = items(snapshot.list);
+    this.undoStack = snapshot.undo.map(items);
+    this.redoStack = snapshot.redo.map(items);
+    this.nextId = snapshot.nextId;
+    this.active = null;
+    this.eraseBase = null;
   }
 
   private commit(next: Item[]): void {

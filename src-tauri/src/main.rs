@@ -1,8 +1,11 @@
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
 
 use serde::Serialize;
 
@@ -47,8 +50,30 @@ struct OverlayGeometry {
     k: f64,
 }
 
-/// One overlay window per screen, by label.
-struct Overlays(HashMap<String, OverlayGeometry>);
+/// Sent to every overlay when screens change; only the overlay named `label` applies it.
+#[derive(Clone, Serialize)]
+struct OverlayGeometryMessage {
+    label: String,
+    geometry: OverlayGeometry,
+}
+
+/// One overlay window. Slot `i` covers the i-th screen, primary screen first. When a screen
+/// is unplugged its overlay is hidden rather than closed, and reused when a screen comes back:
+/// it keeps the drawing in sync meanwhile, and on Windows closing an overlay would also close
+/// every window it owns, toolbar included.
+struct OverlaySlot {
+    label: String,
+    geometry: OverlayGeometry,
+    visible: bool,
+}
+
+/// All overlay windows, in screen order. Never hold the lock while calling a window method:
+/// those can wait on the main thread, which may itself be waiting for this lock.
+struct Overlays(Mutex<Vec<OverlaySlot>>);
+
+/// How often the screen layout is checked. Neither macOS nor Windows reports screen changes
+/// through Tauri, so the layout is compared on a timer; the check is a cheap system query.
+const SCREEN_POLL: Duration = Duration::from_secs(1);
 
 /// The tray's "Launch at startup" item, kept so its check mark can follow the toolbar setting.
 struct AutostartMenuItem(CheckMenuItem<Wry>);
@@ -114,12 +139,10 @@ fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut) {
 
 fn apply_draw_mode(app: &AppHandle, drawing: bool) {
     let was_drawing = app.state::<DrawMode>().0.swap(drawing, Ordering::SeqCst);
-    if let Some(overlays) = app.try_state::<Overlays>() {
-        for label in overlays.0.keys() {
-            if let Some(window) = app.get_webview_window(label) {
-                // Pass-through mode lets clicks reach the apps underneath while strokes stay visible.
-                let _ = window.set_ignore_cursor_events(!drawing);
-            }
+    for label in overlay_labels(app) {
+        if let Some(window) = app.get_webview_window(&label) {
+            // Pass-through mode lets clicks reach the apps underneath while strokes stay visible.
+            let _ = window.set_ignore_cursor_events(!drawing);
         }
     }
     if drawing != was_drawing {
@@ -185,7 +208,8 @@ fn set_draw_mode(app: AppHandle, drawing: bool) {
 
 #[tauri::command]
 fn overlay_geometry(window: WebviewWindow, overlays: State<'_, Overlays>) -> Option<OverlayGeometry> {
-    overlays.0.get(window.label()).cloned()
+    let slots = overlays.0.lock().unwrap_or_else(|e| e.into_inner());
+    slots.iter().find(|slot| slot.label == window.label()).map(|slot| slot.geometry.clone())
 }
 
 #[tauri::command]
@@ -257,67 +281,237 @@ fn cover_monitor(window: &WebviewWindow, monitor: &Monitor) -> tauri::Result<()>
     Ok(())
 }
 
-/// Opens one overlay per screen, primary screen first, and returns them in that order.
-/// Screens plugged in later are picked up on the next launch.
-fn create_overlays(app: &AppHandle) -> tauri::Result<Vec<WebviewWindow>> {
+fn overlay_label(index: usize) -> String {
+    if index == 0 {
+        OVERLAY.to_string()
+    } else {
+        format!("{OVERLAY}-{index}")
+    }
+}
+
+fn overlay_labels(app: &AppHandle) -> Vec<String> {
+    let Some(overlays) = app.try_state::<Overlays>() else { return Vec::new() };
+    let slots = overlays.0.lock().unwrap_or_else(|e| e.into_inner());
+    slots.iter().map(|slot| slot.label.clone()).collect()
+}
+
+/// The connected screens, primary screen first.
+fn ordered_screens(app: &AppHandle) -> tauri::Result<Vec<Monitor>> {
     let primary = app.primary_monitor()?;
-    let primary_scale = primary.as_ref().map_or(1.0, Monitor::scale_factor);
     let mut monitors = app.available_monitors()?;
     if let Some(primary) = &primary {
         monitors.sort_by_key(|monitor| monitor.position() != primary.position());
     }
-    let screens: Vec<Option<Monitor>> = if monitors.is_empty() {
-        vec![None]
-    } else {
-        monitors.into_iter().map(Some).collect()
-    };
-    let label = |index: usize| {
-        if index == 0 {
-            OVERLAY.to_string()
-        } else {
-            format!("{OVERLAY}-{index}")
-        }
-    };
+    Ok(monitors)
+}
 
-    // Registered before any overlay page loads and asks for its geometry.
-    let geometry = screens
+/// What identifies a screen layout: any change here (a screen plugged in, unplugged, swapped
+/// for another, resized, rescaled or moved) means the overlays have to be rearranged.
+#[derive(PartialEq)]
+struct ScreenKey {
+    name: Option<String>,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: u64,
+}
+
+fn layout_key(screens: &[Monitor]) -> Vec<ScreenKey> {
+    screens
         .iter()
-        .enumerate()
-        .map(|(index, screen)| {
-            let geometry = match screen {
-                Some(monitor) => desktop_geometry(monitor, primary_scale),
-                None => OverlayGeometry { x: 0.0, y: 0.0, k: 1.0 },
-            };
-            (label(index), geometry)
+        .map(|monitor| ScreenKey {
+            name: monitor.name().cloned(),
+            x: monitor.position().x,
+            y: monitor.position().y,
+            width: monitor.size().width,
+            height: monitor.size().height,
+            scale: monitor.scale_factor().to_bits(),
+        })
+        .collect()
+}
+
+/// Opens the overlay for slot `index`, hidden until `arrange_overlays` places it.
+fn create_overlay(app: &AppHandle, index: usize) -> tauri::Result<WebviewWindow> {
+    let mut config = window_config(app, OVERLAY);
+    config.label = overlay_label(index);
+    let builder = WebviewWindowBuilder::from_config(app, &config)?;
+    // On Windows each overlay is owned by the previous one and the toolbar by the last
+    // (see `create_toolbar` and `reown_toolbar`). Owned windows always stay above their owner,
+    // so the toolbar stays above every overlay.
+    #[cfg(windows)]
+    let builder = match index.checked_sub(1).and_then(|i| app.get_webview_window(&overlay_label(i))) {
+        Some(owner) => builder.parent(&owner)?,
+        None => builder,
+    };
+    let overlay = builder.build()?;
+    // Keep the overlay on every desktop/Space, not just the one it opened on.
+    overlay.set_visible_on_all_workspaces(true)?;
+    Ok(overlay)
+}
+
+/// Puts one overlay on each screen in `screens` (primary first), reusing the overlays that are
+/// already open, opening new ones for extra screens and hiding the ones left over. `None` is a
+/// screen the system could not describe; its overlay keeps the default window size.
+/// Returns the overlays in use, in screen order.
+fn arrange_overlays(app: &AppHandle, screens: &[Option<Monitor>]) -> tauri::Result<Vec<WebviewWindow>> {
+    let primary_scale = app.primary_monitor()?.as_ref().map_or(1.0, Monitor::scale_factor);
+    let geometries: Vec<OverlayGeometry> = screens
+        .iter()
+        .map(|screen| match screen {
+            Some(monitor) => desktop_geometry(monitor, primary_scale),
+            None => OverlayGeometry { x: 0.0, y: 0.0, k: 1.0 },
         })
         .collect();
-    app.manage(Overlays(geometry));
 
-    let config = window_config(app, OVERLAY);
-    let mut overlays: Vec<WebviewWindow> = Vec::new();
-    for (index, screen) in screens.iter().enumerate() {
-        let mut overlay_config = config.clone();
-        overlay_config.label = label(index);
-        let builder = WebviewWindowBuilder::from_config(app, &overlay_config)?;
-        // On Windows each overlay is owned by the previous one and the toolbar by the last
-        // (see `create_toolbar`). Owned windows always stay above their owner, so the toolbar
-        // stays above every overlay.
-        #[cfg(windows)]
-        let builder = match overlays.last() {
-            Some(owner) => builder.parent(owner)?,
-            None => builder,
+    // Updated before any new overlay page loads and asks for its geometry.
+    let previous_count = {
+        let overlays = app.state::<Overlays>();
+        let mut slots = overlays.0.lock().unwrap_or_else(|e| e.into_inner());
+        let previous_count = slots.len();
+        for (index, geometry) in geometries.iter().enumerate() {
+            match slots.get_mut(index) {
+                Some(slot) => {
+                    slot.geometry = geometry.clone();
+                    slot.visible = true;
+                }
+                None => slots.push(OverlaySlot { label: overlay_label(index), geometry: geometry.clone(), visible: true }),
+            }
+        }
+        for slot in slots.iter_mut().skip(geometries.len()) {
+            slot.visible = false;
+        }
+        previous_count
+    };
+
+    let drawing = app.state::<DrawMode>().0.load(Ordering::SeqCst);
+    let mut overlays = Vec::new();
+    for (index, (screen, geometry)) in screens.iter().zip(&geometries).enumerate() {
+        let label = overlay_label(index);
+        let overlay = match app.get_webview_window(&label) {
+            Some(overlay) => overlay,
+            None => create_overlay(app, index)?,
         };
-        let overlay = builder.build()?;
         if let Some(monitor) = screen {
             cover_monitor(&overlay, monitor)?;
         }
-        // Keep the overlay on every desktop/Space, not just the one it opened on.
-        overlay.set_visible_on_all_workspaces(true)?;
-        overlay.set_ignore_cursor_events(true)?;
+        overlay.set_ignore_cursor_events(!drawing)?;
         overlay.show()?;
+        // An overlay that is already open learns its new place here; a new one asks on load.
+        let _ = app.emit("overlay-geometry", OverlayGeometryMessage { label, geometry: geometry.clone() });
         overlays.push(overlay);
     }
+    for index in screens.len()..previous_count {
+        if let Some(overlay) = app.get_webview_window(&overlay_label(index)) {
+            let _ = overlay.hide();
+        }
+    }
+    #[cfg(windows)]
+    if geometries.len() > previous_count {
+        reown_toolbar(app);
+    }
     Ok(overlays)
+}
+
+/// Makes the last overlay the toolbar's owner after new overlays were added, so the toolbar
+/// stays above all of them (see `create_toolbar`). Tauri can only set an owner at creation.
+#[cfg(windows)]
+fn reown_toolbar(app: &AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_HWNDPARENT};
+    let Some(last) = overlay_labels(app).pop() else { return };
+    let (Some(toolbar), Some(owner)) = (app.get_webview_window(TOOLBAR), app.get_webview_window(&last)) else {
+        return;
+    };
+    let (Ok(toolbar_hwnd), Ok(owner_hwnd)) = (toolbar.hwnd(), owner.hwnd()) else { return };
+    // SAFETY: both handles belong to live windows created by this app.
+    unsafe {
+        SetWindowLongPtrW(toolbar_hwnd.0 as _, GWLP_HWNDPARENT, owner_hwnd.0 as isize);
+    }
+    // Owned windows get no taskbar button by default; keep it.
+    let _ = toolbar.set_skip_taskbar(false);
+}
+
+/// Whether `window` already covers `monitor`, within a couple of pixels of rounding.
+fn covers(window: &WebviewWindow, monitor: &Monitor) -> bool {
+    let (Ok(position), Ok(size)) = (window.outer_position(), window.outer_size()) else { return true };
+    let close = |a: i64, b: i64| (a - b).abs() <= 2;
+    close(position.x.into(), monitor.position().x.into())
+        && close(position.y.into(), monitor.position().y.into())
+        && close(size.width.into(), monitor.size().width.into())
+        && close(size.height.into(), monitor.size().height.into())
+}
+
+/// Puts back an overlay the system moved without the layout changing, which happens when a
+/// screen is unplugged and plugged back in between two checks. Each overlay is put back once;
+/// if it still doesn't fit, the system is keeping it there and it is left alone until it fits
+/// again, so the two never fight over it.
+fn realign_overlays(app: &AppHandle, screens: &[Monitor], realigned: &mut HashSet<usize>) {
+    for (index, monitor) in screens.iter().enumerate() {
+        let Some(overlay) = app.get_webview_window(&overlay_label(index)) else { continue };
+        if covers(&overlay, monitor) {
+            realigned.remove(&index);
+        } else if realigned.insert(index) {
+            let _ = cover_monitor(&overlay, monitor);
+        }
+    }
+}
+
+/// Brings the toolbar back to the primary screen if the screen it was on is gone.
+fn keep_toolbar_on_screen(app: &AppHandle, screens: &[Monitor]) {
+    let Some(toolbar) = app.get_webview_window(TOOLBAR) else { return };
+    if toolbar.is_minimized().unwrap_or(true) || !toolbar.is_visible().unwrap_or(false) {
+        return;
+    }
+    let (Ok(position), Ok(size)) = (toolbar.outer_position(), toolbar.outer_size()) else { return };
+    let center_x = i64::from(position.x) + i64::from(size.width) / 2;
+    let center_y = i64::from(position.y) + i64::from(size.height) / 2;
+    let on_screen = screens.iter().any(|monitor| {
+        let (origin, area) = (monitor.position(), monitor.size());
+        let (left, top) = (i64::from(origin.x), i64::from(origin.y));
+        (left..left + i64::from(area.width)).contains(&center_x)
+            && (top..top + i64::from(area.height)).contains(&center_y)
+    });
+    if !on_screen {
+        let _ = place_toolbar(&toolbar);
+    }
+}
+
+/// Follows screens being plugged in, unplugged, swapped, resized or rearranged while the app
+/// runs, so the overlays always cover every screen without a restart.
+fn watch_screens(app: AppHandle, mut applied: Vec<ScreenKey>) {
+    thread::spawn(move || {
+        let mut pending: Option<Vec<ScreenKey>> = None;
+        let mut realigned = HashSet::new();
+        loop {
+            thread::sleep(SCREEN_POLL);
+            // No screens at all (e.g. a closed laptop between monitors): keep things as they are.
+            let screens = match ordered_screens(&app) {
+                Ok(screens) if !screens.is_empty() => screens,
+                _ => {
+                    pending = None;
+                    continue;
+                }
+            };
+            let key = layout_key(&screens);
+            if key == applied {
+                pending = None;
+                realign_overlays(&app, &screens, &mut realigned);
+                continue;
+            }
+            // Screens flicker while they connect; act once the same layout is seen twice in a row.
+            if pending.as_ref() != Some(&key) {
+                pending = Some(key);
+                continue;
+            }
+            pending = None;
+            let slots: Vec<Option<Monitor>> = screens.iter().cloned().map(Some).collect();
+            if arrange_overlays(&app, &slots).is_ok() {
+                applied = key;
+                realigned.clear();
+                keep_toolbar_on_screen(&app, &screens);
+            }
+        }
+    });
 }
 
 /// Places the toolbar at the right edge of the primary display, vertically centered.
@@ -335,7 +529,7 @@ fn place_toolbar(toolbar: &WebviewWindow) -> tauri::Result<()> {
 }
 
 /// Creates the toolbar from its tauri.conf.json entry (marked `create: false`), above `overlay`,
-/// the last overlay `create_overlays` opened.
+/// the last overlay `arrange_overlays` opened.
 fn create_toolbar(app: &AppHandle, overlay: &WebviewWindow) -> tauri::Result<WebviewWindow> {
     let builder = WebviewWindowBuilder::from_config(app, &window_config(app, TOOLBAR))?;
     // On Windows an overlay is raised above other always-on-top windows whenever it takes
@@ -437,7 +631,11 @@ fn main() {
         .setup(|app| {
             apply_autostart_default(app.handle());
 
-            let overlays = create_overlays(app.handle())?;
+            app.manage(Overlays(Mutex::new(Vec::new())));
+            let screens = ordered_screens(app.handle())?;
+            let initial: Vec<Option<Monitor>> =
+                if screens.is_empty() { vec![None] } else { screens.iter().cloned().map(Some).collect() };
+            let overlays = arrange_overlays(app.handle(), &initial)?;
             let last_overlay = overlays.last().expect("at least one overlay is created");
             let toolbar = create_toolbar(app.handle(), last_overlay)?;
             toolbar.set_visible_on_all_workspaces(true)?;
@@ -445,6 +643,7 @@ fn main() {
             toolbar.show()?;
 
             build_tray(app.handle())?;
+            watch_screens(app.handle().clone(), layout_key(&screens));
             Ok(())
         })
         .build(tauri::generate_context!())

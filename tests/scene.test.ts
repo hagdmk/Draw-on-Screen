@@ -86,3 +86,34 @@ describe("Scene", () => {
     expect(scene.items).toHaveLength(0);
   });
 });
+
+describe("Scene snapshots", () => {
+  it("restores items and undo/redo history into another scene", () => {
+    const source = new Scene();
+    source.beginStroke("pen", [0, 0, 0.5], style, true);
+    source.extend([10, 10, 0.5]);
+    source.endItem();
+    source.beginShape("rect", [0, 0], style);
+    source.extend([20, 20, 0.5]);
+    source.endItem();
+    source.undo();
+
+    const copy = new Scene();
+    // The snapshot crosses windows as JSON.
+    copy.restore(JSON.parse(JSON.stringify(source.snapshot())));
+    expect(copy.items).toEqual(source.items);
+    expect(copy.redo()).toBe(true);
+    source.redo();
+    expect(copy.items).toEqual(source.items);
+    copy.undo();
+    copy.undo();
+    expect(copy.items).toHaveLength(0);
+
+    // Both scenes go on numbering new items the same way, so later ops stay in sync.
+    copy.redo();
+    copy.redo();
+    source.beginStroke("pen", [5, 5, 0.5], style, true);
+    copy.beginStroke("pen", [5, 5, 0.5], style, true);
+    expect(copy.activeItem?.id).toBe(source.activeItem?.id);
+  });
+});
