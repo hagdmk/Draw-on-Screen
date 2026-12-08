@@ -64,6 +64,7 @@ A typical session:
 - Tools: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser (removes whole strokes). Hold `Shift` for straight 45-degree lines, squares and circles.
 - Colors: eight presets, rainbow, and a custom color picker. Three thicknesses.
 - You can draw on every connected screen. Undo, redo and clear apply to all of them.
+- Plugging in, unplugging or swapping a screen, or changing its resolution, scaling or arrangement, is picked up within about two seconds, with no restart. Your drawing is kept, and a newly connected screen shows it too.
 - The gear button opens **Settings**:
 
   <img src="docs/images/settings.png" alt="Settings view of the toolbar" width="124" />
@@ -179,5 +180,4 @@ The tablet web app is published separately: the **Web app** workflow deploys it 
 
 ## Known limitations
 
-- Screens connected or disconnected while the app runs are picked up on the next launch.
 - Whether the overlay shows above macOS apps in native fullscreen still needs testing.

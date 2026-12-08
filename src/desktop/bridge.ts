@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { SceneOp } from "../core/ops";
+import type { SceneSnapshot } from "../core/scene";
 import type { ToolState } from "../core/types";
 
 /**
@@ -57,6 +58,19 @@ export async function getOverlayGeometry(): Promise<OverlayGeometry> {
   return (await invoke<OverlayGeometry | null>("overlay_geometry")) ?? fallback;
 }
 
+interface OverlayGeometryMessage {
+  label: string;
+  geometry: OverlayGeometry;
+}
+
+/** A new place for this overlay, sent when screens are plugged in, unplugged or rearranged. */
+export async function onOverlayGeometry(handler: (geometry: OverlayGeometry) => void): Promise<void> {
+  if (!inDesktopApp) return;
+  await listen<OverlayGeometryMessage>("overlay-geometry", (event) => {
+    if (event.payload.label === windowLabel) handler(event.payload.geometry);
+  });
+}
+
 interface SceneOpsMessage {
   from: string;
   ops: SceneOp[];
@@ -74,6 +88,38 @@ export async function onSceneOps(handler: (ops: SceneOp[]) => void): Promise<voi
   if (!inDesktopApp) return;
   await listen<SceneOpsMessage>("scene-ops", (event) => {
     if (event.payload.from !== windowLabel) handler(event.payload.ops);
+  });
+}
+
+interface SceneSnapshotMessage {
+  to: string;
+  snapshot: SceneSnapshot;
+}
+
+/** The primary screen's overlay is always open, so it is the one that hands out the drawing. */
+const isPrimaryOverlay = windowLabel === "overlay";
+
+/**
+ * Asks for the current drawing. An overlay opened for a screen plugged in later starts empty;
+ * the primary screen's overlay answers with the whole scene, history included.
+ */
+export async function requestScene(): Promise<void> {
+  if (inDesktopApp && !isPrimaryOverlay) await emit("scene-request", { from: windowLabel });
+}
+
+/** On the primary overlay, answers requestScene with the snapshot `snapshot` returns. */
+export async function onSceneRequest(snapshot: () => SceneSnapshot): Promise<void> {
+  if (!inDesktopApp || !isPrimaryOverlay) return;
+  await listen<{ from: string }>("scene-request", (event) => {
+    void emit("scene-snapshot", { to: event.payload.from, snapshot: snapshot() } satisfies SceneSnapshotMessage);
+  });
+}
+
+/** The answer to this window's requestScene. */
+export async function onSceneSnapshot(handler: (snapshot: SceneSnapshot) => void): Promise<void> {
+  if (!inDesktopApp) return;
+  await listen<SceneSnapshotMessage>("scene-snapshot", (event) => {
+    if (event.payload.to === windowLabel) handler(event.payload.snapshot);
   });
 }
 
