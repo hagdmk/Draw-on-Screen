@@ -1,6 +1,8 @@
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod system;
+
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -18,13 +20,12 @@ use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, State, WebviewWindow,
     WebviewWindowBuilder, Wry,
 };
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const OVERLAY: &str = "overlay";
 const TOOLBAR: &str = "toolbar";
-/// Created after the first launch so the autostart default is applied only once.
-const AUTOSTART_MARKER: &str = "autostart-initialized";
+/// Shown from the toolbar settings; the page is published with the web app on GitHub Pages.
+const PRIVACY_POLICY_URL: &str = "https://hagdmk.github.io/Draw-on-Screen/privacy.html";
 /// Number keys 1-8 pick toolbar tools while drawing.
 const TOOL_KEYS: [Code; 8] = [
     Code::Digit1,
@@ -168,32 +169,14 @@ fn show_toolbar(app: &AppHandle) {
     }
 }
 
-fn autostart_enabled(app: &AppHandle) -> bool {
-    app.autolaunch().is_enabled().unwrap_or(false)
-}
-
-/// Turns launch-at-startup on or off and returns the state the system actually ended up in.
+/// Turns launch at login on or off and keeps the tray and toolbar in step with the result.
 fn change_autostart(app: &AppHandle, enabled: bool) -> bool {
-    let manager = app.autolaunch();
-    let _ = if enabled { manager.enable() } else { manager.disable() };
-    let actual = autostart_enabled(app);
+    let actual = system::set_launch_at_login(app, enabled);
     if let Some(item) = app.try_state::<AutostartMenuItem>() {
         let _ = item.0.set_checked(actual);
     }
     let _ = app.emit("autostart", actual);
     actual
-}
-
-/// Launch at startup is on by default: enable it on the very first run only, so a user
-/// who turns it off later keeps it off.
-fn apply_autostart_default(app: &AppHandle) {
-    let Ok(dir) = app.path().app_config_dir() else { return };
-    let marker = dir.join(AUTOSTART_MARKER);
-    if marker.exists() {
-        return;
-    }
-    let _ = app.autolaunch().enable();
-    let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&marker, b""));
 }
 
 #[tauri::command]
@@ -212,9 +195,10 @@ fn overlay_geometry(window: WebviewWindow, overlays: State<'_, Overlays>) -> Opt
     slots.iter().find(|slot| slot.label == window.label()).map(|slot| slot.geometry.clone())
 }
 
+/// None when this system cannot launch the app at login (macOS before 13).
 #[tauri::command]
-fn get_autostart(app: AppHandle) -> bool {
-    autostart_enabled(&app)
+fn get_autostart(app: AppHandle) -> Option<bool> {
+    system::launch_at_login_supported().then(|| system::launch_at_login(&app))
 }
 
 #[tauri::command]
@@ -227,6 +211,11 @@ fn minimize_toolbar(app: AppHandle) {
     if let Some(toolbar) = app.get_webview_window(TOOLBAR) {
         let _ = toolbar.minimize();
     }
+}
+
+#[tauri::command]
+fn open_privacy_policy() {
+    system::open_url(PRIVACY_POLICY_URL);
 }
 
 #[tauri::command]
@@ -570,11 +559,15 @@ fn lift_above(window: &WebviewWindow, below: &WebviewWindow) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show toolbar", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", "Toggle drawing", true, None::<&str>)?;
-    let autostart =
-        CheckMenuItem::with_id(app, "autostart", "Launch at startup", true, autostart_enabled(app), None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &toggle, &autostart, &quit])?;
-    app.manage(AutostartMenuItem(autostart));
+    let menu = Menu::with_items(app, &[&show, &toggle])?;
+    if system::launch_at_login_supported() {
+        let enabled = system::launch_at_login(app);
+        let autostart = CheckMenuItem::with_id(app, "autostart", "Launch at startup", true, enabled, None::<&str>)?;
+        menu.append(&autostart)?;
+        app.manage(AutostartMenuItem(autostart));
+    }
+    menu.append(&quit)?;
 
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Draw on Screen")
@@ -584,7 +577,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "show" => show_toolbar(app),
             "toggle" => toggle_draw_mode(app),
             "autostart" => {
-                let enabled = !autostart_enabled(app);
+                let enabled = !system::launch_at_login(app);
                 change_autostart(app, enabled);
             }
             "quit" => app.exit(0),
@@ -613,11 +606,16 @@ fn main() {
         })
         .build();
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On macOS, LaunchServices already keeps one instance and a second launch arrives as
+    // `RunEvent::Reopen`; launch at login is handled in `system` with SMAppService.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder
         // Must be registered first: a second launch (icon, autostart) just brings up the toolbar.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_toolbar(app)))
+        .plugin(tauri_plugin_autostart::Builder::new().build());
+    let app = builder
         .plugin(shortcuts)
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(DrawMode(AtomicBool::new(false)))
         .invoke_handler(tauri::generate_handler![
             get_draw_mode,
@@ -625,11 +623,12 @@ fn main() {
             overlay_geometry,
             get_autostart,
             set_autostart,
+            open_privacy_policy,
             minimize_toolbar,
             quit_app
         ])
         .setup(|app| {
-            apply_autostart_default(app.handle());
+            system::migrate_launch_agent(app.handle());
 
             app.manage(Overlays(Mutex::new(Vec::new())));
             let screens = ordered_screens(app.handle())?;

@@ -153,8 +153,9 @@ export async function onToolShortcut(handler: (index: number) => void): Promise<
   await listenEvent("tool-shortcut", handler);
 }
 
-export async function getAutostart(): Promise<boolean> {
-  return inDesktopApp ? invoke<boolean>("get_autostart") : false;
+/** Whether the app launches at login, or null where the system can't do that (macOS before 13). */
+export async function getAutostart(): Promise<boolean | null> {
+  return inDesktopApp ? invoke<boolean | null>("get_autostart") : null;
 }
 
 export async function setAutostart(enabled: boolean): Promise<boolean> {
@@ -167,6 +168,11 @@ export async function onAutostartChange(handler: (enabled: boolean) => void): Pr
 
 export async function minimizeToolbar(): Promise<void> {
   if (inDesktopApp) await invoke("minimize_toolbar");
+}
+
+/** Opens the privacy policy in the default browser. */
+export async function openPrivacyPolicy(): Promise<void> {
+  if (inDesktopApp) await invoke("open_privacy_policy");
 }
 
 export async function quitApp(): Promise<void> {
