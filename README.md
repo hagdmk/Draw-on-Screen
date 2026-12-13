@@ -70,7 +70,8 @@ A typical session:
   <img src="docs/images/settings.png" alt="Settings view of the toolbar" width="124" />
 
   - **Screens**: **One screen** keeps each stroke on the screen where it started, so it stops at the screen edge. **All screens** (the default) lets a stroke or shape carry on when the pointer moves to another screen.
-  - **Launch at startup** (on by default; your choice is kept).
+  - **Launch at startup** (off until you turn it on; on macOS it needs macOS 13 or later and is hidden on older versions).
+  - **Privacy policy** opens [the privacy policy](https://hagdmk.github.io/Draw-on-Screen/privacy.html) in your browser. The app collects no data.
   - **Quit**.
 
 The tray icon (Windows notification area, macOS menu bar) has the same options plus **Show toolbar**.
@@ -94,9 +95,9 @@ The tray icon (Windows notification area, macOS menu bar) has the same options p
 ### macOS
 
 - Drawing and global shortcuts need no special permission. Saving a screenshot that includes the screen behind your drawing (a later step) will ask for **Screen Recording** permission in System Settings > Privacy & Security.
-- Launch at startup adds a Launch Agent in `~/Library/LaunchAgents`.
+- Launch at startup registers the app as a login item (macOS 13 or later), listed in System Settings > General > Login Items. Versions up to 0.4 used a Launch Agent in `~/Library/LaunchAgents`; it is replaced by the login item the first time a newer version starts.
 - The release app is ad-hoc signed, not notarized. Because the launcher downloads it with `curl`, macOS does not mark it as quarantined and Gatekeeper does not block it. The launcher only downloads from this repository's releases and verifies the checksum first.
-- Transparent windows use Tauri's `macOSPrivateApi` option, which means the app cannot be published on the Mac App Store. Distribution through GitHub is unaffected.
+- Transparent windows use Tauri's `macOSPrivateApi` option. Tauri warns that this may stop the app from being accepted on the Mac App Store; the App Store build below is being submitted to find out.
 
 ### Windows
 
@@ -163,10 +164,14 @@ src/
   web.ts               Tablet web app: board, photo, save as image
 web/                   Tablet web app page, manifest, icons and offline support
 src-tauri/
-  src/main.rs          Windows, click-through, shortcuts, tray, launch at startup
+  src/main.rs          Windows, click-through, shortcuts, tray
+  src/system.rs        Launch at startup and opening links, per platform
+  Info.plist           Extra macOS Info.plist keys (export compliance)
+  appstore/            Mac App Store entitlements (App Sandbox)
   capabilities/        Allow-list of what the page may call
   tauri.conf.json
 tests/                 Unit tests for the drawing engine
+scripts/               Mac App Store build
 .github/workflows/     CI, release builds and the web app on GitHub Pages
 ```
 
@@ -175,6 +180,16 @@ tests/                 Unit tests for the drawing engine
 1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 2. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The **Release** workflow builds Windows (x64) and macOS (universal) binaries, writes their checksums, and publishes them. The launchers pick up the new version on their next run.
+
+### Mac App Store build
+
+The App Store build is the same app, signed with your Apple certificates and run inside the App Sandbox (entitlements in `src-tauri/appstore/Entitlements.plist`). On a Mac with the Apple Distribution and Mac Installer Distribution certificates installed and a Mac App Store provisioning profile for `io.github.hagdmk.drawonscreen`:
+
+```sh
+TEAM_ID=ABCDE12345 PROVISIONING_PROFILE=path/to/profile.provisionprofile scripts/build-appstore.sh
+```
+
+It writes a signed `Draw on Screen.pkg` under `src-tauri/target/universal-apple-darwin/release/bundle/`; upload it with the Transporter app. The GitHub releases stay ad-hoc signed and unsandboxed.
 
 The tablet web app is published separately: the **Web app** workflow deploys it to GitHub Pages on every push to `main`. Turn this on once under **Settings > Pages > Build and deployment > Source: GitHub Actions**.
 
