@@ -42,6 +42,10 @@ jobs:
       - name: Report binary size
         shell: bash
         run: ls -l src-tauri/target/release/draw-on-screen* | grep -v '\.d$'
+      - name: Pack the Microsoft Store package (placeholder identity)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build-msix.ps1 -IdentityName Test.DrawOnScreen -Publisher "CN=Test" -PublisherDisplayName Test
 
   launchers:
     name: Launcher smoke test (${{ matrix.os }})

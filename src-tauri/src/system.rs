@@ -77,10 +77,23 @@ mod imp {
     }
 
     pub fn launch_at_login(app: &AppHandle) -> bool {
+        #[cfg(windows)]
+        if super::store::packaged() {
+            return super::store::startup_task_enabled();
+        }
         app.autolaunch().is_enabled().unwrap_or(false)
     }
 
     pub fn set_launch_at_login(app: &AppHandle, enabled: bool) {
+        #[cfg(windows)]
+        if super::store::packaged() {
+            if !super::store::set_startup_task(enabled) {
+                // The user switched the app off in Settings > Apps > Startup earlier; only they
+                // can switch it back on, so take them there.
+                open_url("ms-settings:startupapps");
+            }
+            return;
+        }
         let manager = app.autolaunch();
         let _ = if enabled { manager.enable() } else { manager.disable() };
     }
@@ -109,6 +122,66 @@ mod imp {
     #[cfg(not(windows))]
     pub fn open_url(url: &str) {
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+/// The Microsoft Store build runs inside an MSIX package. Windows ignores the registry Run key
+/// that `tauri-plugin-autostart` writes from a package, so launch at login goes through the
+/// package's StartupTask (declared in `src-tauri/msix/AppxManifest.xml`) instead.
+#[cfg(windows)]
+mod store {
+    use std::sync::OnceLock;
+
+    use windows::core::HSTRING;
+    use windows::ApplicationModel::{StartupTask, StartupTaskState};
+
+    /// Must match `TaskId` in `src-tauri/msix/AppxManifest.xml`.
+    const TASK_ID: &str = "DrawOnScreenStartup";
+
+    pub fn packaged() -> bool {
+        static PACKAGED: OnceLock<bool> = OnceLock::new();
+        *PACKAGED.get_or_init(|| {
+            use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+            use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+            let mut len = 0u32;
+            // SAFETY: a zero length with a null buffer only asks for the required length. An
+            // unpackaged process gets APPMODEL_ERROR_NO_PACKAGE instead.
+            let result = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+            result == ERROR_INSUFFICIENT_BUFFER
+        })
+    }
+
+    /// WinRT calls wait for their result on a worker thread, so the UI thread never blocks
+    /// inside a single-threaded apartment.
+    fn on_worker<T: Send + 'static>(f: impl FnOnce() -> windows::core::Result<T> + Send + 'static) -> Option<T> {
+        std::thread::spawn(f).join().ok()?.ok()
+    }
+
+    fn task() -> windows::core::Result<StartupTask> {
+        StartupTask::GetAsync(&HSTRING::from(TASK_ID))?.join()
+    }
+
+    fn is_on(state: StartupTaskState) -> bool {
+        state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy
+    }
+
+    pub fn startup_task_enabled() -> bool {
+        on_worker(|| task()?.State()).is_some_and(is_on)
+    }
+
+    /// Returns false only when the user has blocked the task in Windows settings.
+    pub fn set_startup_task(enabled: bool) -> bool {
+        on_worker(move || {
+            let task = task()?;
+            if enabled {
+                let state = task.RequestEnableAsync()?.join()?;
+                Ok(state != StartupTaskState::DisabledByUser)
+            } else {
+                task.Disable()?;
+                Ok(true)
+            }
+        })
+        .unwrap_or(true)
     }
 }
 
