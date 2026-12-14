@@ -1,0 +1,22 @@
+html, body { font-family: Inter, system-ui, sans-serif; }
+#desktop { position: fixed; inset: 0; background: linear-gradient(135deg, #3d4f7a 0%, #6b5b8e 50%, #b88485 100%); color: #1c1c1e; font: 15px/1.4 Inter, system-ui, sans-serif; }
+.menubar { height: 26px; background: rgba(240,240,245,.85); display: flex; gap: 22px; align-items: center; padding: 0 14px; font-size: 13px; }
+.menubar .clock { margin-left: auto; }
+.win { position: absolute; left: 70px; top: 70px; width: 980px; height: 600px; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+.titlebar { height: 38px; background: #ececf0; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 13px; color: #666; }
+.titlebar i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.titlebar span { margin-left: 16px; }
+.slide { display: flex; padding: 30px 48px; gap: 40px; }
+.left { width: 440px; }
+h1 { font-size: 30px; margin: 8px 0 14px; }
+ul { padding-left: 20px; margin: 0; } li { margin: 6px 0; }
+.note { margin-top: 26px; background: #f2f2f5; border-radius: 8px; padding: 12px 16px; color: #444; }
+.chart { display: flex; align-items: flex-end; gap: 22px; height: 300px; border-left: 2px solid #ccc; border-bottom: 2px solid #ccc; padding: 0 18px; margin-top: 4px; }
+.bar { width: 54px; background: #5b8def; border-radius: 4px 4px 0 0; position: relative; }
+.bar.green { background: #34c759; }
+.bar span { position: absolute; bottom: -26px; width: 100%; text-align: center; font-size: 13px; color: #666; }
+#toolbar-window { position: fixed; right: 20px; top: 108px; width: 112px; }
+#toolbar-window #panel { margin: 4px; }
+#cursor { position: fixed; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; z-index: 10;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 2l15 11-7 1 4 8-3 1-4-8-5 5z' fill='black' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat; }
+#cursor.down { filter: drop-shadow(0 0 4px rgba(0,122,255,.9)); }

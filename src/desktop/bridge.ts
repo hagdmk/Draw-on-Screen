@@ -179,6 +179,15 @@ export async function openPrivacyPolicy(): Promise<void> {
   if (inDesktopApp) await invoke("open_privacy_policy");
 }
 
+/**
+ * Lets this overlay take the keyboard for a text box (true), or gives it back (false). In the
+ * desktop app overlays never take focus and the drawing shortcuts own the number keys and
+ * Backspace, so both change while typing. A browser page has the keyboard already.
+ */
+export async function setTextEditing(editing: boolean): Promise<void> {
+  if (inDesktopApp) await invoke("set_text_editing", { editing });
+}
+
 export async function quitApp(): Promise<void> {
   if (inDesktopApp) await invoke("quit_app");
 }

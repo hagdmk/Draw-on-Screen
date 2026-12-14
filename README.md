@@ -2,11 +2,11 @@
 
 A lightweight screen annotation tool for macOS and Windows. Draw on top of anything on your screen, then switch back to clicking through to the apps underneath, without losing what you drew. On iPad and Android tablets it installs as a web app for drawing on a board or on a photo.
 
-![Drawing over a slide, then switching back to click-through](docs/images/desktop-demo.gif)
+![Circling a bar, drawing an arrow and highlighting a line on a slide, then moving the circle and arrow with the select tool and typing a note with the text tool](docs/images/desktop-demo.gif)
 
 Built with [Tauri 2](https://tauri.app): the drawing engine is TypeScript on an HTML canvas, and the native shell is Rust using the operating system's own web view (WebView2 on Windows, WKWebView on macOS). No browser engine is bundled, so the app stays small and light on memory.
 
-> **Status:** steps 1 to 3 of the development plan, plus parts of 5 and 6: overlay with click-through, floating toolbar, pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, colors including rainbow, three thicknesses, undo/redo, launch at startup. Text boxes, auto-erase, selection and image export come next.
+> **Status:** steps 1 to 3 of the development plan, plus parts of 5 and 6: overlay with click-through, floating toolbar, pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, select and move, text, colors including rainbow, three thicknesses, undo/redo, launch at startup. Auto-erase and image export come next.
 
 ## Install
 
@@ -44,7 +44,7 @@ A floating toolbar appears at the right edge of the screen and in the taskbar (D
 The toolbar, from top to bottom:
 
 1. **Draw / Drawing**: switches between drawing and click-through.
-2. **Tools**: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, select (keys `1` to `9`).
+2. **Tools**: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, select, text (keys `1` to `9`, then `0`).
 3. **Colors**: eight presets, rainbow, and a custom color.
 4. **Thickness**: thin, medium, thick.
 5. **Undo, redo, clear all, and Settings** (gear).
@@ -52,13 +52,13 @@ The toolbar, from top to bottom:
 A typical session:
 
 1. Press `Ctrl+Shift+D` (`Cmd+Shift+D` on macOS), or pick a tool on the toolbar. A "Drawing mode" banner appears at the top of the screen.
-2. Draw over anything: circle a number, point with an arrow, highlight a line.
+2. Draw over anything: circle a number, point with an arrow, highlight a line, type a note.
 3. Press `Esc` or click **Drawing** to go back to click-through. Your drawing stays on screen, and the apps underneath work normally again.
 4. Press `Delete` while drawing, or the trash button, to clear everything. With something selected, `Delete` removes only that.
 
-![Annotations over a slide in drawing mode](docs/images/desktop-drawing.png)
+![Annotations over a slide in drawing mode: a circle, an arrow, a highlight and a typed note](docs/images/desktop-drawing.png)
 
-<sub>Screenshots and GIFs come from the app's own pages running in a browser. The desktop images show the real toolbar and drawing layer over a sample slide window, not a capture of an actual macOS or Windows desktop.</sub>
+<sub>Screenshots and GIFs come from the app's own pages running in a browser (`capture/desktop.html`, opened with `npm run dev`). The desktop images show the real toolbar and drawing layer over a sample slide window, not a capture of an actual macOS or Windows desktop.</sub>
 
 - Pick a tool to start drawing. The **Draw** button switches between drawing and click-through: in click-through mode your drawing stays visible but clicks go to the apps underneath.
 - Tools: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser (removes whole strokes). Hold `Shift` for straight 45-degree lines, squares and circles.
@@ -67,6 +67,11 @@ A typical session:
   - Drag on an empty spot to draw a box; everything the box touches is selected. Drag inside the selection to move it all together.
   - `Shift`+click adds an item to the selection or takes it out.
   - `Delete` or `Backspace` removes the selection. Each move or delete is one undo step.
+- **Text** (key `0`) types a note on the screen:
+  - Click where the text should go and type. `Enter` finishes; `Shift+Enter` starts a new line. `Esc` or clicking elsewhere also finishes. Korean and other input methods work as usual.
+  - The color comes from the color buttons, and the size from the thickness buttons (thin, medium, thick give small, medium and large text). Pick them before you click.
+  - Click existing text with the text tool to change its words. Move or delete it with the select tool, or erase it with the eraser.
+  - While a text box is open, the number keys, `Backspace` and `Esc` go to the text box instead of switching tools.
 - Colors: eight presets, rainbow, and a custom color picker. Three thicknesses.
 - You can draw on every connected screen. Undo, redo and clear apply to all of them.
 - Plugging in, unplugging or swapping a screen, or changing its resolution, scaling or arrangement, is picked up within about two seconds, with no restart. Your drawing is kept, and a newly connected screen shows it too.
@@ -87,7 +92,7 @@ The tray icon (Windows notification area, macOS menu bar) has the same options p
 | --- | --- | --- |
 | Start / stop drawing | `Ctrl+Shift+D` | `Cmd+Shift+D` |
 | Stop drawing | `Esc` | `Esc` |
-| Pick a tool (while drawing) | `1` to `9` | `1` to `9` |
+| Pick a tool (while drawing) | `1` to `9`, `0` | `1` to `9`, `0` |
 | Undo | `Ctrl+Z` | `Cmd+Z` |
 | Redo | `Ctrl+Y` or `Ctrl+Shift+Z` | `Cmd+Shift+Z` |
 | Delete the selection | `Delete` or `Backspace` | `delete` or `fn+delete` |
@@ -126,11 +131,12 @@ It then opens full screen from its icon and works offline. Updates arrive on the
 
 - Draw with Apple Pencil, S Pen or a finger. Once a pen has been used, touches are ignored so your palm can rest on the screen.
 - Extra buttons: **Add photo** (tap again to remove it), **Save as image** (the share sheet offers Save Image or Files; elsewhere it downloads a PNG), and **Board color** (white or dark).
+- Select and text work with a pen or finger too: tap a line to select it and drag it, or tap with the text tool to type with the on-screen keyboard.
 - The drawing is not kept when the app is closed; save it as an image first.
 
 | Whiteboard | Drawing on a photo |
 | --- | --- |
-| ![Shapes, arrows, highlighter and rainbow brush on the white board](docs/images/tablet-board.png) | ![A worksheet photo marked up with circles, an arrow and a highlight](docs/images/tablet-photo.png) |
+| ![Boxes labelled with the text tool, arrows, a highlight, a rainbow line and a typed note on the white board](docs/images/tablet-board.png) | ![A worksheet photo marked up with circles, an arrow and a highlight](docs/images/tablet-photo.png) |
 
 ## Build from source
 
