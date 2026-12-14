@@ -7,6 +7,7 @@ import {
   onDrawModeChange,
   onToolShortcut,
   onToolStateRequest,
+  openPrivacyPolicy,
   quitApp,
   sendCommand,
   sendToolState,
@@ -144,6 +145,7 @@ modeButton.addEventListener("click", () => void setDrawMode(!drawing));
 $("#minimize").innerHTML = icons.minimize;
 $("#minimize").addEventListener("click", () => void minimizeToolbar());
 $("#back").addEventListener("click", () => showSettings(false));
+$("#privacy").addEventListener("click", () => void openPrivacyPolicy());
 $("#quit").addEventListener("click", () => void quitApp());
 for (const radio of screenRadios) {
   radio.addEventListener("change", () => update({ screens: radio.value as ScreenMode }));
@@ -162,7 +164,11 @@ void onToolShortcut((index) => {
   if (entry) update({ tool: entry.id });
 });
 void onAutostartChange((enabled) => (autostartBox.checked = enabled));
-void getAutostart().then((enabled) => (autostartBox.checked = enabled));
+void getAutostart().then((enabled) => {
+  const row = autostartBox.closest("label");
+  if (enabled !== null) autostartBox.checked = enabled;
+  else if (row) row.hidden = true;
+});
 void getDrawMode().then((on) => {
   drawing = on;
   render();
