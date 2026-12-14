@@ -10,6 +10,7 @@ export const icons = {
   arrow: svg('<path d="M5 19L19 5"/><path d="M10 5h9v9"/>'),
   rect: svg('<rect x="4" y="6" width="16" height="12" rx="1"/>'),
   ellipse: svg('<ellipse cx="12" cy="12" rx="9" ry="6.5"/>'),
+  select: svg('<path d="M3 3h3M9 3h3M15 3h3M3 3v3M3 9v3M3 15v3"/><path d="M10 10l10 4-4 1.5-1.5 4.5-4.5-10z"/>'),
   eraser: svg('<path d="M7 21h10"/><path d="M5 15l9-9 5 5-8 8H9l-4-4z"/><path d="M10 10l5 5"/>'),
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>'),
   redo: svg('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>'),

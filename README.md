@@ -44,7 +44,7 @@ A floating toolbar appears at the right edge of the screen and in the taskbar (D
 The toolbar, from top to bottom:
 
 1. **Draw / Drawing**: switches between drawing and click-through.
-2. **Tools**: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser (keys `1` to `8`).
+2. **Tools**: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, select (keys `1` to `9`).
 3. **Colors**: eight presets, rainbow, and a custom color.
 4. **Thickness**: thin, medium, thick.
 5. **Undo, redo, clear all, and Settings** (gear).
@@ -54,7 +54,7 @@ A typical session:
 1. Press `Ctrl+Shift+D` (`Cmd+Shift+D` on macOS), or pick a tool on the toolbar. A "Drawing mode" banner appears at the top of the screen.
 2. Draw over anything: circle a number, point with an arrow, highlight a line.
 3. Press `Esc` or click **Drawing** to go back to click-through. Your drawing stays on screen, and the apps underneath work normally again.
-4. Press `Delete` while drawing, or the trash button, to clear everything.
+4. Press `Delete` while drawing, or the trash button, to clear everything. With something selected, `Delete` removes only that.
 
 ![Annotations over a slide in drawing mode](docs/images/desktop-drawing.png)
 
@@ -62,6 +62,11 @@ A typical session:
 
 - Pick a tool to start drawing. The **Draw** button switches between drawing and click-through: in click-through mode your drawing stays visible but clicks go to the apps underneath.
 - Tools: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser (removes whole strokes). Hold `Shift` for straight 45-degree lines, squares and circles.
+- **Select** (key `9`) moves what you drew:
+  - Click or tap a line or shape to select it, then drag it. Dragging an unselected one picks it and moves it in one go.
+  - Drag on an empty spot to draw a box; everything the box touches is selected. Drag inside the selection to move it all together.
+  - `Shift`+click adds an item to the selection or takes it out.
+  - `Delete` or `Backspace` removes the selection. Each move or delete is one undo step.
 - Colors: eight presets, rainbow, and a custom color picker. Three thicknesses.
 - You can draw on every connected screen. Undo, redo and clear apply to all of them.
 - Plugging in, unplugging or swapping a screen, or changing its resolution, scaling or arrangement, is picked up within about two seconds, with no restart. Your drawing is kept, and a newly connected screen shows it too.
@@ -82,13 +87,14 @@ The tray icon (Windows notification area, macOS menu bar) has the same options p
 | --- | --- | --- |
 | Start / stop drawing | `Ctrl+Shift+D` | `Cmd+Shift+D` |
 | Stop drawing | `Esc` | `Esc` |
-| Pick a tool (while drawing) | `1` to `8` | `1` to `8` |
+| Pick a tool (while drawing) | `1` to `9` | `1` to `9` |
 | Undo | `Ctrl+Z` | `Cmd+Z` |
 | Redo | `Ctrl+Y` or `Ctrl+Shift+Z` | `Cmd+Shift+Z` |
-| Clear everything | `Delete` | `Delete` |
+| Delete the selection | `Delete` or `Backspace` | `delete` or `fn+delete` |
+| Clear everything (nothing selected) | `Delete` | `fn+delete` |
 | Quit | `Ctrl+Shift+Q` | `Cmd+Shift+Q` |
 
-`Esc`, the number keys, undo/redo and `Delete` belong to Draw on Screen only while drawing; in click-through mode they go to your other apps as usual.
+`Esc`, the number keys, undo/redo, `Delete` and `Backspace` belong to Draw on Screen only while drawing; in click-through mode they go to your other apps as usual.
 
 ## Platform notes
 

@@ -26,7 +26,11 @@ async function listenEvent<T>(name: string, handler: (payload: T) => void): Prom
 }
 
 /** Actions the toolbar or a keyboard shortcut asks the overlay to perform. */
-export type Command = "undo" | "redo" | "clear";
+/**
+ * "delete" (the Delete key) removes the selected items, or everything when nothing is selected;
+ * "delete-selection" (Backspace) only ever removes selected items.
+ */
+export type Command = "undo" | "redo" | "clear" | "delete" | "delete-selection";
 
 export async function getDrawMode(): Promise<boolean> {
   return inDesktopApp ? invoke<boolean>("get_draw_mode") : true;

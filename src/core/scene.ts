@@ -1,5 +1,5 @@
 import { hitTest } from "./geometry";
-import type { FreehandTool, InputPoint, Item, Point, ShapeTool } from "./types";
+import type { FreehandTool, InputPoint, Item, Point, ShapeTool, Stroke } from "./types";
 
 interface Style {
   color: string;
@@ -8,8 +8,9 @@ interface Style {
 
 /**
  * A whole scene with its undo/redo history, for an overlay that opens later (a screen plugged
- * in while the app runs). Items are listed once and history refers to them by id, since the
- * snapshots in the history share most of their items.
+ * in while the app runs). Items are listed once and history refers to them by their place in
+ * `items`, since the snapshots in the history share most of their items. (Not by id: a moved
+ * item keeps its id, so one id can stand for the item before and after a move.)
  */
 export interface SceneSnapshot {
   items: Item[];
@@ -17,6 +18,7 @@ export interface SceneSnapshot {
   undo: number[][];
   redo: number[][];
   nextId: number;
+  selected?: number[];
 }
 
 /**
@@ -32,9 +34,24 @@ export class Scene {
   private active: Item | null = null;
   /** The item list as it was when the current eraser gesture began. */
   private eraseBase: Item[] | null = null;
+  /** The item list as it was when the current move began, and the ids being moved. */
+  private moveBase: Item[] | null = null;
+  private moveIds = new Set<number>();
+  /** Ids picked with the select tool. Not part of the history; ids of removed items are skipped. */
+  private selectedIds = new Set<number>();
 
   get items(): readonly Item[] {
     return this.list;
+  }
+
+  /** The selected items that are still in the drawing, bottom to top. */
+  get selection(): Item[] {
+    if (this.selectedIds.size === 0) return [];
+    return this.list.filter((item) => this.selectedIds.has(item.id));
+  }
+
+  select(ids: readonly number[]): void {
+    this.selectedIds = new Set(ids);
   }
 
   get activeItem(): Item | null {
@@ -90,6 +107,54 @@ export class Scene {
     this.redoStack = [];
   }
 
+  beginMove(ids: readonly number[]): void {
+    this.moveBase = this.list;
+    this.moveIds = new Set(ids);
+  }
+
+  /**
+   * Places the moving items (dx, dy) away from where they were when the move began. The
+   * distance is the total so far, not a step, so a missed or repeated op can't make screens drift.
+   */
+  moveTo(dx: number, dy: number): boolean {
+    const base = this.moveBase;
+    if (!base) return false;
+    if (dx === 0 && dy === 0) {
+      this.list = base;
+      return true;
+    }
+    this.list = base.map((item) => {
+      if (!this.moveIds.has(item.id)) return item;
+      const [ox, oy] = item.offset ?? [0, 0];
+      return { ...item, offset: [ox + dx, oy + dy] };
+    });
+    return true;
+  }
+
+  /** Ends a move; the whole drag is one undo step, and a click that moved nothing adds none. */
+  endMove(): void {
+    const base = this.moveBase;
+    this.moveBase = null;
+    this.moveIds = new Set();
+    if (!base) return;
+    const moved = this.list.some((item, i) => item !== base[i]);
+    if (!moved) {
+      this.list = base;
+      return;
+    }
+    this.undoStack.push(base);
+    this.redoStack = [];
+  }
+
+  /** Removes the given items as one undo step. */
+  deleteItems(ids: readonly number[]): boolean {
+    const doomed = new Set(ids);
+    const remaining = this.list.filter((item) => !doomed.has(item.id));
+    if (remaining.length === this.list.length) return false;
+    this.commit(remaining);
+    return true;
+  }
+
   clear(): void {
     if (this.list.length === 0) return;
     this.commit([]);
@@ -112,28 +177,44 @@ export class Scene {
   }
 
   snapshot(): SceneSnapshot {
-    const items = new Map<number, Item>();
-    const ids = (list: Item[]) =>
+    const index = new Map<Item, number>();
+    const items: Item[] = [];
+    const refs = (list: Item[]) =>
       list.map((item) => {
-        items.set(item.id, item);
-        return item.id;
+        let i = index.get(item);
+        if (i === undefined) {
+          i = items.push(item) - 1;
+          index.set(item, i);
+        }
+        return i;
       });
-    const list = ids(this.list);
-    const undo = this.undoStack.map(ids);
-    const redo = this.redoStack.map(ids);
-    return { items: [...items.values()], list, undo, redo, nextId: this.nextId };
+    const list = refs(this.list);
+    const undo = this.undoStack.map(refs);
+    const redo = this.redoStack.map(refs);
+    return { items, list, undo, redo, nextId: this.nextId, selected: [...this.selectedIds] };
   }
 
-  /** Replaces this scene with a snapshot; an item being drawn is dropped. */
+  /** Replaces this scene with a snapshot; an item being drawn, erased or moved is dropped. */
   restore(snapshot: SceneSnapshot): void {
-    const byId = new Map(snapshot.items.map((item) => [item.id, item]));
-    const items = (ids: number[]) => ids.flatMap((id) => byId.get(id) ?? []);
+    // Moved copies share their points with the original again, as they did before the trip.
+    // JSON gives each copy its own points array.
+    const points = new Map<number, Stroke["points"]>();
+    for (const item of snapshot.items) {
+      if (item.kind !== "stroke") continue;
+      const shared = points.get(item.id);
+      if (shared) item.points = shared;
+      else points.set(item.id, item.points);
+    }
+    const items = (refs: number[]) => refs.flatMap((i) => snapshot.items[i] ?? []);
     this.list = items(snapshot.list);
     this.undoStack = snapshot.undo.map(items);
     this.redoStack = snapshot.redo.map(items);
     this.nextId = snapshot.nextId;
+    this.selectedIds = new Set(snapshot.selected ?? []);
     this.active = null;
     this.eraseBase = null;
+    this.moveBase = null;
+    this.moveIds = new Set();
   }
 
   private commit(next: Item[]): void {
