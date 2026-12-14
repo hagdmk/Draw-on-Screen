@@ -213,6 +213,10 @@ button {
   cursor: pointer;
 }
 
+.switch[hidden] {
+  display: none;
+}
+
 .choice {
   margin: 0 0 14px;
   padding: 0;
