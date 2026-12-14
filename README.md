@@ -6,7 +6,7 @@ A lightweight screen annotation tool for macOS and Windows. Draw on top of anyth
 
 Built with [Tauri 2](https://tauri.app): the drawing engine is TypeScript on an HTML canvas, and the native shell is Rust using the operating system's own web view (WebView2 on Windows, WKWebView on macOS). No browser engine is bundled, so the app stays small and light on memory.
 
-> **Status:** steps 1 to 3 of the development plan, plus parts of 5 and 6: overlay with click-through, floating toolbar, pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, select and move, text, colors including rainbow, three thicknesses, undo/redo, launch at startup. Auto-erase and image export come next.
+> **Status (v0.6.0):** overlay with click-through on every screen, floating toolbar, pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser, select and move, text, colors including rainbow, three thicknesses, undo/redo, launch at startup, and the tablet web app. Auto-erase and image export on the desktop come next.
 
 ## Install
 
@@ -61,7 +61,7 @@ A typical session:
 <sub>Screenshots and GIFs come from the app's own pages running in a browser (`capture/desktop.html`, opened with `npm run dev`). The desktop images show the real toolbar and drawing layer over a sample slide window, not a capture of an actual macOS or Windows desktop.</sub>
 
 - Pick a tool to start drawing. The **Draw** button switches between drawing and click-through: in click-through mode your drawing stays visible but clicks go to the apps underneath.
-- Tools: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser (removes whole strokes). Hold `Shift` for straight 45-degree lines, squares and circles.
+- Tools: pen, brush, highlighter, line, arrow, rectangle, ellipse, eraser (removes whole strokes, shapes and text). Hold `Shift` for straight 45-degree lines, squares and circles.
 - **Select** (key `9`) moves what you drew:
   - Click or tap a line or shape to select it, then drag it. Dragging an unselected one picks it and moves it in one go.
   - Drag on an empty spot to draw a box; everything the box touches is selected. Drag inside the selection to move it all together.
@@ -77,7 +77,7 @@ A typical session:
 - Plugging in, unplugging or swapping a screen, or changing its resolution, scaling or arrangement, is picked up within about two seconds, with no restart. Your drawing is kept, and a newly connected screen shows it too.
 - The gear button opens **Settings**:
 
-  <img src="docs/images/settings.png" alt="Settings view of the toolbar" width="124" />
+  <img src="docs/images/settings.png" alt="Settings view of the toolbar" width="112" />
 
   - **Screens**: **One screen** keeps each stroke on the screen where it started, so it stops at the screen edge. **All screens** (the default) lets a stroke or shape carry on when the pointer moves to another screen.
   - **Launch at startup** (off until you turn it on; on macOS it needs macOS 13 or later and is hidden on older versions).
@@ -127,7 +127,7 @@ Install it from **https://hagdmk.github.io/Draw-on-Screen/**:
 
 It then opens full screen from its icon and works offline. Updates arrive on their own the next time it opens online.
 
-![Drawing on the board, switching to the dark board, then marking up a photo](docs/images/tablet-demo.gif)
+![Drawing and typing labels on the board, moving a shape with the select tool, switching to the dark board, then marking up a worksheet photo with a highlight, circles, an arrow and a typed answer](docs/images/tablet-demo.gif)
 
 - Draw with Apple Pencil, S Pen or a finger. Once a pen has been used, touches are ignored so your palm can rest on the screen.
 - Extra buttons: **Add photo** (tap again to remove it), **Save as image** (the share sheet offers Save Image or Files; elsewhere it downloads a PNG), and **Board color** (white or dark).
@@ -136,7 +136,7 @@ It then opens full screen from its icon and works offline. Updates arrive on the
 
 | Whiteboard | Drawing on a photo |
 | --- | --- |
-| ![Boxes labelled with the text tool, arrows, a highlight, a rainbow line and a typed note on the white board](docs/images/tablet-board.png) | ![A worksheet photo marked up with circles, an arrow and a highlight](docs/images/tablet-photo.png) |
+| ![Boxes labelled with the text tool, arrows, a highlight, a rainbow line and a typed note on the white board](docs/images/tablet-board.png) | ![A worksheet photo marked up with a highlight, circles, an arrow and the typed answer](docs/images/tablet-photo.png) |
 
 ## Build from source
 
@@ -183,14 +183,15 @@ src-tauri/
   capabilities/        Allow-list of what the page may call
   tauri.conf.json
 tests/                 Unit tests for the drawing engine
+capture/               Page for README screenshots: the real overlay and toolbar over a sample slide
 scripts/               Mac App Store build
 .github/workflows/     CI, release builds and the web app on GitHub Pages
 ```
 
 ### Releasing
 
-1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-2. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
+1. Bump `version` in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`, and merge that to `main`.
+2. Create the tag: either `git tag v0.1.0 && git push origin v0.1.0`, or on GitHub open **Releases > Draft a new release**, type the new tag (for example `v0.1.0`) on `main`, and click **Publish release**.
 3. The **Release** workflow builds Windows (x64) and macOS (universal) binaries, writes their checksums, and publishes them. The launchers pick up the new version on their next run.
 
 ### Mac App Store build
