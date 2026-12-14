@@ -165,8 +165,9 @@ void onToolShortcut((index) => {
 });
 void onAutostartChange((enabled) => (autostartBox.checked = enabled));
 void getAutostart().then((enabled) => {
-  if (enabled === null) autostartBox.closest("label")!.hidden = true;
-  else autostartBox.checked = enabled;
+  const row = autostartBox.closest("label");
+  if (enabled !== null) autostartBox.checked = enabled;
+  else if (row) row.hidden = true;
 });
 void getDrawMode().then((on) => {
   drawing = on;
