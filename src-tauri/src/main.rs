@@ -26,8 +26,8 @@ const OVERLAY: &str = "overlay";
 const TOOLBAR: &str = "toolbar";
 /// Shown from the toolbar settings; the page is published with the web app on GitHub Pages.
 const PRIVACY_POLICY_URL: &str = "https://hagdmk.github.io/Draw-on-Screen/privacy.html";
-/// Number keys 1-8 pick toolbar tools while drawing.
-const TOOL_KEYS: [Code; 8] = [
+/// Number keys 1-9 pick toolbar tools while drawing.
+const TOOL_KEYS: [Code; 9] = [
     Code::Digit1,
     Code::Digit2,
     Code::Digit3,
@@ -36,6 +36,7 @@ const TOOL_KEYS: [Code; 8] = [
     Code::Digit6,
     Code::Digit7,
     Code::Digit8,
+    Code::Digit9,
 ];
 
 /// True while the overlay captures the mouse for drawing; false while clicks pass through.
@@ -107,7 +108,10 @@ fn drawing_shortcuts() -> Vec<(Shortcut, DrawingKey)> {
         (Shortcut::new(Some(PRIMARY_MOD), Code::KeyZ), DrawingKey::Command("undo")),
         (Shortcut::new(Some(PRIMARY_MOD | Modifiers::SHIFT), Code::KeyZ), DrawingKey::Command("redo")),
         (Shortcut::new(Some(PRIMARY_MOD), Code::KeyY), DrawingKey::Command("redo")),
-        (Shortcut::new(None, Code::Delete), DrawingKey::Command("clear")),
+        // Delete removes the selection, or everything when nothing is selected; Backspace (the
+        // Mac's delete key) only removes a selection, so a stray press can't wipe the drawing.
+        (Shortcut::new(None, Code::Delete), DrawingKey::Command("delete")),
+        (Shortcut::new(None, Code::Backspace), DrawingKey::Command("delete-selection")),
     ];
     for (index, code) in TOOL_KEYS.into_iter().enumerate() {
         keys.push((Shortcut::new(None, code), DrawingKey::Tool(index)));

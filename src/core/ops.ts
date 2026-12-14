@@ -19,7 +19,12 @@ export type SceneOp =
   | { op: "cancel" }
   | { op: "erase-begin" }
   | { op: "erase"; point: Point; radius: number }
-  | { op: "erase-end" };
+  | { op: "erase-end" }
+  | { op: "select"; ids: number[] }
+  | { op: "move-begin"; ids: number[] }
+  | { op: "move"; dx: number; dy: number }
+  | { op: "move-end" }
+  | { op: "delete"; ids: number[] };
 
 /** Applies an op and reports whether anything visible may have changed. */
 export function applyOp(scene: Scene, op: SceneOp): boolean {
@@ -47,5 +52,18 @@ export function applyOp(scene: Scene, op: SceneOp): boolean {
     case "erase-end":
       scene.endErase();
       return false;
+    case "select":
+      scene.select(op.ids);
+      return true;
+    case "move-begin":
+      scene.beginMove(op.ids);
+      return false;
+    case "move":
+      return scene.moveTo(op.dx, op.dy);
+    case "move-end":
+      scene.endMove();
+      return true;
+    case "delete":
+      return scene.deleteItems(op.ids);
   }
 }

@@ -32,12 +32,28 @@ function rainbowHue(distance: number): number {
   return (distance * 0.6) % 360;
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke): void {
+function strokePath(stroke: Stroke): Path2D {
+  const spec = FREEHAND[stroke.tool];
+  return outlineToPath(
+    getStroke(stroke.points, { ...spec.options, size: stroke.size * spec.scale, simulatePressure: stroke.simulatePressure }),
+  );
+}
+
+/**
+ * Outlines of finished strokes, by points array. Working out an outline is the costly part of
+ * drawing, and every frame repaints the whole scene (many times a second while items are
+ * dragged), so each outline is worked out once. A moved stroke shares its points, so its outline
+ * is reused too. Only strokes on screen are kept: see renderScene.
+ */
+let pathCache = new Map<Stroke["points"], Path2D>();
+let nextPathCache = new Map<Stroke["points"], Path2D>();
+
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, cached: boolean): void {
   const spec = FREEHAND[stroke.tool];
   const size = stroke.size * spec.scale;
-  const path = outlineToPath(
-    getStroke(stroke.points, { ...spec.options, size, simulatePressure: stroke.simulatePressure }),
-  );
+  let path = cached ? pathCache.get(stroke.points) : undefined;
+  if (!path) path = strokePath(stroke);
+  if (cached) nextPathCache.set(stroke.points, path);
   ctx.globalAlpha = spec.alpha;
   if (stroke.color !== RAINBOW) {
     ctx.fillStyle = stroke.color;
@@ -111,9 +127,14 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.stroke();
 }
 
-export function drawItem(ctx: CanvasRenderingContext2D, item: Item): void {
-  if (item.kind === "stroke") drawStroke(ctx, item);
+function drawItem(ctx: CanvasRenderingContext2D, item: Item, cached: boolean): void {
+  if (item.offset) {
+    ctx.save();
+    ctx.translate(item.offset[0], item.offset[1]);
+  }
+  if (item.kind === "stroke") drawStroke(ctx, item, cached);
   else drawShape(ctx, item);
+  if (item.offset) ctx.restore();
   ctx.globalAlpha = 1;
 }
 
@@ -123,6 +144,10 @@ export function renderScene(ctx: CanvasRenderingContext2D, items: readonly Item[
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.restore();
-  for (const item of items) drawItem(ctx, item);
-  if (active) drawItem(ctx, active);
+  for (const item of items) drawItem(ctx, item, true);
+  // Outlines of strokes no longer on screen (erased, cleared, undone) are let go.
+  pathCache = nextPathCache;
+  nextPathCache = new Map();
+  // The stroke being drawn grows with every frame, so its outline isn't kept.
+  if (active) drawItem(ctx, active, false);
 }
