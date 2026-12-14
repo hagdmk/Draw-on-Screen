@@ -1,5 +1,5 @@
 import { hitTest } from "./geometry";
-import type { FreehandTool, InputPoint, Item, Point, ShapeTool, Stroke } from "./types";
+import type { FreehandTool, InputPoint, Item, Point, Shape, ShapeTool, Stroke, TextItem } from "./types";
 
 interface Style {
   color: string;
@@ -31,7 +31,7 @@ export class Scene {
   private undoStack: Item[][] = [];
   private redoStack: Item[][] = [];
   private nextId = 1;
-  private active: Item | null = null;
+  private active: Stroke | Shape | null = null;
   /** The item list as it was when the current eraser gesture began. */
   private eraseBase: Item[] | null = null;
   /** The item list as it was when the current move began, and the ids being moved. */
@@ -54,7 +54,7 @@ export class Scene {
     this.selectedIds = new Set(ids);
   }
 
-  get activeItem(): Item | null {
+  get activeItem(): Stroke | Shape | null {
     return this.active;
   }
 
@@ -152,6 +152,25 @@ export class Scene {
     const remaining = this.list.filter((item) => !doomed.has(item.id));
     if (remaining.length === this.list.length) return false;
     this.commit(remaining);
+    return true;
+  }
+
+  /** Adds typed text as one undo step; empty text adds nothing. */
+  addText(at: Point, text: string, style: Style, box: { width: number; height: number }): void {
+    if (text.trim() === "") return;
+    const item: TextItem = { kind: "text", id: this.nextId++, text, at, ...style, ...box };
+    this.commit([...this.list, item]);
+  }
+
+  /** Changes the words of a text item as one undo step; emptying it removes it. */
+  editText(id: number, text: string, box: { width: number; height: number }): boolean {
+    const index = this.list.findIndex((item) => item.id === id);
+    const item = this.list[index];
+    if (item?.kind !== "text" || item.text === text) return false;
+    if (text.trim() === "") return this.deleteItems([id]);
+    const next = [...this.list];
+    next[index] = { ...item, text, ...box };
+    this.commit(next);
     return true;
   }
 

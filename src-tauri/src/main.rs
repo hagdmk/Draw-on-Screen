@@ -26,8 +26,8 @@ const OVERLAY: &str = "overlay";
 const TOOLBAR: &str = "toolbar";
 /// Shown from the toolbar settings; the page is published with the web app on GitHub Pages.
 const PRIVACY_POLICY_URL: &str = "https://hagdmk.github.io/Draw-on-Screen/privacy.html";
-/// Number keys 1-9 pick toolbar tools while drawing.
-const TOOL_KEYS: [Code; 9] = [
+/// Number keys 1-9 and 0 pick toolbar tools while drawing.
+const TOOL_KEYS: [Code; 10] = [
     Code::Digit1,
     Code::Digit2,
     Code::Digit3,
@@ -37,10 +37,14 @@ const TOOL_KEYS: [Code; 9] = [
     Code::Digit7,
     Code::Digit8,
     Code::Digit9,
+    Code::Digit0,
 ];
 
 /// True while the overlay captures the mouse for drawing; false while clicks pass through.
 struct DrawMode(AtomicBool);
+
+/// True while a text box on an overlay has the keyboard (see `set_text_editing`).
+struct TextEditing(AtomicBool);
 
 /// Where an overlay sits in desktop coordinates, the space shared by all screens: the
 /// overlay's client point (cx, cy) is the desktop point (x + cx * k, y + cy * k).
@@ -142,22 +146,69 @@ fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut) {
     }
 }
 
+/// Registers the drawing-mode shortcuts, or takes them back so the keys reach other apps (or a
+/// text box being typed in).
+fn set_drawing_shortcuts(app: &AppHandle, on: bool) {
+    let shortcuts = app.global_shortcut();
+    for (shortcut, _) in drawing_shortcuts() {
+        // A key another app already owns is skipped; the toolbar buttons still work.
+        let _ = if on { shortcuts.register(shortcut) } else { shortcuts.unregister(shortcut) };
+    }
+}
+
 fn apply_draw_mode(app: &AppHandle, drawing: bool) {
     let was_drawing = app.state::<DrawMode>().0.swap(drawing, Ordering::SeqCst);
+    // Leaving drawing mode ends any text being typed; its overlay commits it on "draw-mode".
+    let was_typing = app.state::<TextEditing>().0.swap(false, Ordering::SeqCst);
     for label in overlay_labels(app) {
         if let Some(window) = app.get_webview_window(&label) {
             // Pass-through mode lets clicks reach the apps underneath while strokes stay visible.
             let _ = window.set_ignore_cursor_events(!drawing);
         }
     }
-    if drawing != was_drawing {
-        let shortcuts = app.global_shortcut();
-        for (shortcut, _) in drawing_shortcuts() {
-            // A key another app already owns is skipped; the toolbar buttons still work.
-            let _ = if drawing { shortcuts.register(shortcut) } else { shortcuts.unregister(shortcut) };
-        }
+    if was_typing {
+        release_keyboard(app);
+    }
+    // While typing the shortcuts were already taken back, so they come back now when drawing.
+    if drawing != was_drawing || (was_typing && drawing) {
+        set_drawing_shortcuts(app, drawing);
     }
     let _ = app.emit("draw-mode", drawing);
+}
+
+/// Makes every overlay unfocusable again, and hands keyboard focus to the toolbar so the
+/// overlay doesn't keep it (on macOS a focused window can't be made unfocusable).
+fn release_keyboard(app: &AppHandle) {
+    for label in overlay_labels(app) {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.set_focusable(false);
+        }
+    }
+    if let Some(toolbar) = app.get_webview_window(TOOLBAR) {
+        let _ = toolbar.set_focus();
+    }
+}
+
+/// The text tool needs the keyboard. Overlays never take focus, and the drawing shortcuts
+/// (number keys, Backspace, Esc) would swallow the typing, so while a text box is open the
+/// overlay that shows it becomes focusable and the shortcuts are taken back.
+#[tauri::command]
+fn set_text_editing(app: AppHandle, window: WebviewWindow, editing: bool) {
+    let drawing = app.state::<DrawMode>().0.load(Ordering::SeqCst);
+    if editing && !drawing {
+        return;
+    }
+    let was = app.state::<TextEditing>().0.swap(editing, Ordering::SeqCst);
+    if editing {
+        if !was {
+            set_drawing_shortcuts(&app, false);
+        }
+        let _ = window.set_focusable(true);
+        let _ = window.set_focus();
+    } else if was {
+        release_keyboard(&app);
+        set_drawing_shortcuts(&app, drawing);
+    }
 }
 
 fn toggle_draw_mode(app: &AppHandle) {
@@ -621,6 +672,7 @@ fn main() {
     let app = builder
         .plugin(shortcuts)
         .manage(DrawMode(AtomicBool::new(false)))
+        .manage(TextEditing(AtomicBool::new(false)))
         .invoke_handler(tauri::generate_handler![
             get_draw_mode,
             set_draw_mode,
@@ -628,6 +680,7 @@ fn main() {
             get_autostart,
             set_autostart,
             open_privacy_policy,
+            set_text_editing,
             minimize_toolbar,
             quit_app
         ])
