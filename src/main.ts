@@ -1,8 +1,18 @@
 import { constrainEnd, rectContains, rectFromPoints, topItemAt, touchesRect, unionBounds, type Rect } from "./core/geometry";
 import { applyOp, type SceneOp } from "./core/ops";
-import { renderScene } from "./core/render";
+import { measureText, renderScene, textFont } from "./core/render";
 import { Scene } from "./core/scene";
-import { isFreehandTool, isShapeTool, type InputPoint, type Point, type ToolState } from "./core/types";
+import {
+  RAINBOW,
+  TEXT_LINE_HEIGHT,
+  isFreehandTool,
+  isShapeTool,
+  textFontSize,
+  type InputPoint,
+  type Point,
+  type TextItem,
+  type ToolState,
+} from "./core/types";
 import {
   getDrawMode,
   getOverlayGeometry,
@@ -17,6 +27,7 @@ import {
   requestScene,
   requestToolState,
   sendSceneOps,
+  setTextEditing,
   type Command,
   type OverlayGeometry,
 } from "./desktop/bridge";
@@ -47,6 +58,18 @@ let selectGesture:
   | { kind: "move"; from: Point }
   | { kind: "box"; from: Point; base: number[] }
   | null = null;
+/**
+ * The text box open in this window: typing goes into a real <textarea> (so the system keyboard,
+ * Korean and other input methods, and the tablet's on-screen keyboard all work), and becomes a
+ * text item when it closes. `editId` is the text item being changed, hidden while it is edited.
+ */
+let textEditor: {
+  el: HTMLTextAreaElement;
+  at: Point;
+  size: number;
+  color: string;
+  editId: number | null;
+} | null = null;
 /** The pointer drawing in this window. The other overlays share the scene but not the gesture. */
 let gesturePointer: number | null = null;
 /** Set once a pen (Apple Pencil, S Pen) draws; from then on touches are a resting palm. */
@@ -61,7 +84,7 @@ function requestRender(): void {
   frameRequested = true;
   requestAnimationFrame(() => {
     frameRequested = false;
-    renderScene(ctx, scene.items, scene.activeItem);
+    renderScene(ctx, scene.items, scene.activeItem, textEditor?.editId ?? null);
     placeSelectionBox();
   });
 }
@@ -101,6 +124,7 @@ function apply(...ops: SceneOp[]): void {
 }
 
 function applyDrawMode(on: boolean): void {
+  closeTextEditor();
   drawing = on;
   document.body.classList.toggle("drawing", on);
   hud.hidden = !on;
@@ -116,6 +140,7 @@ function applyDrawMode(on: boolean): void {
 }
 
 function applyToolState(state: ToolState): void {
+  if (state.tool !== "text") closeTextEditor();
   tool = state;
   document.body.dataset.tool = state.tool;
   // Every overlay gets the new tool, so each one drops the selection on its own.
@@ -222,6 +247,87 @@ function endSelectGesture(): void {
   marqueeBox.hidden = true;
 }
 
+/** Sizes the text box to fit what is typed, using the same measurement the drawing uses. */
+function fitTextEditor(): void {
+  if (!textEditor) return;
+  const { el, size } = textEditor;
+  const box = measureText(ctx, el.value || " ", size);
+  // Room for the caret at the end of a line.
+  el.style.width = `${box.width / geometry.k + size / geometry.k / 2}px`;
+  el.style.height = `${box.height / geometry.k}px`;
+}
+
+/** Opens a text box at `at` (desktop coordinates), empty or holding an existing text item. */
+function openTextEditor(at: Point, existing: TextItem | null): void {
+  const size = existing?.size ?? textFontSize(tool.size) * geometry.k;
+  const color = existing?.color ?? tool.color;
+  const el = document.createElement("textarea");
+  el.className = "text-box";
+  el.wrap = "off";
+  el.spellcheck = false;
+  el.setAttribute("autocapitalize", "off");
+  el.value = existing?.text ?? "";
+  el.style.left = `${(at[0] - geometry.x) / geometry.k}px`;
+  el.style.top = `${(at[1] - geometry.y) / geometry.k}px`;
+  el.style.font = textFont(size / geometry.k);
+  el.style.lineHeight = String(TEXT_LINE_HEIGHT);
+  if (color === RAINBOW) el.classList.add("rainbow");
+  else el.style.color = color;
+  document.body.append(el);
+  textEditor = { el, at, size, color, editId: existing?.id ?? null };
+  fitTextEditor();
+  el.addEventListener("input", fitTextEditor);
+  el.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    // Enter finishes (Shift+Enter starts a new line); Enter that picks a Korean or other
+    // input-method candidate is left alone.
+    if (event.isComposing || event.keyCode === 229) return;
+    if ((event.key === "Enter" && !event.shiftKey) || event.key === "Escape") {
+      event.preventDefault();
+      closeTextEditor();
+    }
+  });
+  el.addEventListener("blur", () => closeTextEditor());
+  el.focus();
+  // In the desktop app the overlay can only take the keyboard once the app has let it.
+  void setTextEditing(true).then(() => {
+    if (textEditor?.el === el) el.focus();
+  });
+  requestRender();
+}
+
+/** Turns what was typed into a text item (or a change to one) and closes the text box. */
+function closeTextEditor(): void {
+  const editor = textEditor;
+  if (!editor) return;
+  textEditor = null;
+  const text = editor.el.value.replace(/\s+$/, "");
+  const box = measureText(ctx, text, editor.size);
+  if (editor.editId !== null) apply({ op: "text-edit", id: editor.editId, text, box });
+  else if (text.trim() !== "") apply({ op: "text", at: editor.at, text, style: { color: editor.color, size: editor.size }, box });
+  editor.el.remove();
+  void setTextEditing(false);
+  requestRender();
+}
+
+/** With the text tool, a click opens a text box there, or edits the text under the pointer. */
+function startText(event: PointerEvent): void {
+  // Keeps the click from taking focus away from a text box that is open.
+  event.preventDefault();
+  if (textEditor) {
+    closeTextEditor();
+    return;
+  }
+  const point = toDesktop(event);
+  const hit = topItemAt(scene.items.filter((item) => item.kind === "text"), point, 0);
+  if (hit?.kind === "text") {
+    const [dx, dy] = hit.offset ?? [0, 0];
+    openTextEditor([hit.at[0] + dx, hit.at[1] + dy], hit);
+  } else {
+    openTextEditor(point, null);
+  }
+}
+
 /** With the select tool, shows a move cursor over anything that can be dragged. */
 function updateHoverCursor(event: PointerEvent): void {
   if (tool.tool !== "select" || event.pointerType === "touch") return;
@@ -235,6 +341,10 @@ canvas.addEventListener("pointerdown", (event) => {
   if (!drawing || event.button !== 0 || gesturePointer !== null) return;
   if (event.pointerType === "pen") penSeen = true;
   else if (event.pointerType === "touch" && penSeen) return;
+  if (tool.tool === "text") {
+    startText(event);
+    return;
+  }
   // Capture keeps the stroke coming to this window when the pointer moves onto another screen.
   canvas.setPointerCapture(event.pointerId);
   gesturePointer = event.pointerId;
@@ -295,6 +405,7 @@ canvas.addEventListener("pointercancel", finishGesture);
 // The listener below covers the browser-only dev mode.
 if (!inDesktopApp) {
   window.addEventListener("keydown", (event) => {
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return;
     const mod = event.ctrlKey || event.metaKey;
     if (mod && event.key.toLowerCase() === "z") runCommand(event.shiftKey ? "redo" : "undo");
     else if (mod && event.key.toLowerCase() === "y") runCommand("redo");

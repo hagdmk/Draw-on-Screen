@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Draw on Screen capture</title>
+    <link rel="stylesheet" href="/src/toolbar.css" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/capture/desktop.css" />
+  </head>
+  <body>
+    <div id="desktop">
+      <div class="menubar"><b>Slides</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span class="clock">Mon 9:41</span></div>
+      <div class="win">
+        <div class="titlebar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>Quarterly review.slides</span></div>
+        <div class="slide">
+          <div class="left">
+            <h1>Quarterly review</h1>
+            <ul>
+              <li>Active users up 24% since last quarter</li>
+              <li>Average session length: 11 minutes</li>
+              <li>Mobile share passed desktop in August</li>
+              <li>Support tickets down by a third</li>
+            </ul>
+            <div class="note">Next: plan the onboarding redesign and the tablet launch.</div>
+          </div>
+          <div class="chart">
+            <div class="bar" style="height:120px"><span>Jan</span></div>
+            <div class="bar" style="height:150px"><span>Mar</span></div>
+            <div class="bar" style="height:170px"><span>May</span></div>
+            <div class="bar" style="height:210px"><span>Jul</span></div>
+            <div class="bar green" style="height:265px"><span>Sep</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <canvas id="board"></canvas>
+    <div id="hud" hidden>Drawing mode &middot; Esc to stop &middot; Ctrl/Cmd+Z undo &middot; 1-9, 0 switch tools</div>
+    <div id="toolbar-window">
+      <div id="panel">
+        <header><span class="grip"></span><button id="minimize" class="icon-button small"></button></header>
+        <div id="main-view">
+          <button id="mode" class="mode"></button>
+          <section id="tools" class="grid" aria-label="Tools"></section>
+          <section id="colors" class="grid" aria-label="Colors"></section>
+          <section id="sizes" class="row" aria-label="Thickness"></section>
+          <section id="actions" class="grid" aria-label="Actions"></section>
+        </div>
+        <div id="settings-view" hidden>
+          <input id="autostart" type="checkbox" /><label><input type="radio" name="screens" value="single" /></label>
+          <input type="radio" name="screens" value="span" />
+          <button id="privacy"></button><button id="quit"></button><button id="back"></button>
+        </div>
+      </div>
+    </div>
+    <div id="cursor"></div>
+    <script type="module">
+      import "/src/main.ts";
+      import "/src/toolbar.ts";
+      const cursor = document.querySelector("#cursor");
+      addEventListener("pointermove", (e) => { cursor.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`; }, true);
+      addEventListener("pointerdown", () => cursor.classList.add("down"), true);
+      addEventListener("pointerup", () => cursor.classList.remove("down"), true);
+    </script>
+  </body>
+</html>

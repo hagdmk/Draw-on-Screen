@@ -1,6 +1,11 @@
 import type { Scene } from "./scene";
 import type { FreehandTool, InputPoint, Point, ShapeTool } from "./types";
 
+interface Box {
+  width: number;
+  height: number;
+}
+
 interface Style {
   color: string;
   size: number;
@@ -24,7 +29,9 @@ export type SceneOp =
   | { op: "move-begin"; ids: number[] }
   | { op: "move"; dx: number; dy: number }
   | { op: "move-end" }
-  | { op: "delete"; ids: number[] };
+  | { op: "delete"; ids: number[] }
+  | { op: "text"; at: Point; text: string; style: Style; box: Box }
+  | { op: "text-edit"; id: number; text: string; box: Box };
 
 /** Applies an op and reports whether anything visible may have changed. */
 export function applyOp(scene: Scene, op: SceneOp): boolean {
@@ -65,5 +72,10 @@ export function applyOp(scene: Scene, op: SceneOp): boolean {
       return true;
     case "delete":
       return scene.deleteItems(op.ids);
+    case "text":
+      scene.addText(op.at, op.text, op.style, op.box);
+      return true;
+    case "text-edit":
+      return scene.editText(op.id, op.text, op.box);
   }
 }

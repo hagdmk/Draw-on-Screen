@@ -7,7 +7,7 @@ export type Point = [x: number, y: number];
 
 export type FreehandTool = "pen" | "brush" | "highlighter";
 export type ShapeTool = "line" | "arrow" | "rect" | "ellipse";
-export type Tool = FreehandTool | ShapeTool | "eraser" | "select";
+export type Tool = FreehandTool | ShapeTool | "eraser" | "select" | "text";
 
 /** Special color value: the stroke cycles through hues along its length. */
 export const RAINBOW = "rainbow";
@@ -55,7 +55,30 @@ export interface Shape extends ItemBase {
   end: Point;
 }
 
-export type Item = Stroke | Shape;
+/**
+ * Typed text. `size` is the font size; `at` is the top-left corner. The box is measured once,
+ * by the overlay where it was typed, and sent along, so every screen hit-tests the same box.
+ */
+export interface TextItem extends ItemBase {
+  kind: "text";
+  text: string;
+  at: Point;
+  width: number;
+  height: number;
+}
+
+export type Item = Stroke | Shape | TextItem;
+
+/** Font for text items; the size goes in front. */
+export const TEXT_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+export const TEXT_WEIGHT = 600;
+/** Line height as a multiple of the font size. */
+export const TEXT_LINE_HEIGHT = 1.25;
+
+/** Font size for each toolbar thickness (thin, medium, thick), in CSS pixels. */
+export function textFontSize(thickness: number): number {
+  return thickness * 4 + 12;
+}
 
 export const FREEHAND_TOOLS: readonly FreehandTool[] = ["pen", "brush", "highlighter"];
 export const SHAPE_TOOLS: readonly ShapeTool[] = ["line", "arrow", "rect", "ellipse"];

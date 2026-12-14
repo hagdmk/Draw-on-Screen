@@ -51,9 +51,25 @@ export function shapeOutline(tool: ShapeTool, start: Point, end: Point): Point[]
   }
 }
 
-/** The item's line as a polyline, where it was drawn (before any move). */
+/** The item's line as a polyline, where it was drawn (before any move). Text is its box. */
 function outlineOf(item: Item): readonly XY[] {
-  return item.kind === "stroke" ? item.points : shapeOutline(item.tool, item.start, item.end);
+  if (item.kind === "stroke") return item.points;
+  if (item.kind === "shape") return shapeOutline(item.tool, item.start, item.end);
+  const [x, y] = item.at;
+  return [
+    [x, y],
+    [x + item.width, y],
+    [x + item.width, y + item.height],
+    [x, y + item.height],
+    [x, y],
+  ];
+}
+
+/** A text item's box where it is now. */
+function textBox(item: Item & { kind: "text" }): Rect {
+  const [dx, dy] = item.offset ?? [0, 0];
+  const [x, y] = item.at;
+  return { minX: x + dx, minY: y + dy, maxX: x + dx + item.width, maxY: y + dy + item.height };
 }
 
 /** A point moved back by the item's offset, so it can be tested against the item as drawn. */
@@ -63,6 +79,11 @@ function toItemSpace(item: Item, p: Point): Point {
 
 /** True when a circle of the given radius around p touches the item's visible line. */
 export function hitTest(item: Item, p: Point, radius: number): boolean {
+  // Text is picked anywhere in its box, not only on the letters.
+  if (item.kind === "text") {
+    const box = textBox(item);
+    return p[0] >= box.minX - radius && p[0] <= box.maxX + radius && p[1] >= box.minY - radius && p[1] <= box.maxY + radius;
+  }
   const reach = radius + item.size / 2;
   return distanceToPolyline(toItemSpace(item, p), outlineOf(item)) <= reach;
 }
@@ -102,6 +123,7 @@ const boundsCache = new WeakMap<object, Rect>();
  * the item being drawn still grows, and its box would be cached too early.
  */
 export function itemBounds(item: Item): Rect {
+  if (item.kind === "text") return textBox(item);
   const key = item.kind === "stroke" ? item.points : item;
   let base = boundsCache.get(key);
   if (!base) {
@@ -159,6 +181,7 @@ function segmentHitsRect(a: XY, b: XY, r: Rect): boolean {
 /** True when any part of the item's line lies inside the rectangle. */
 export function touchesRect(item: Item, r: Rect): boolean {
   if (!rectsOverlap(itemBounds(item), r)) return false;
+  if (item.kind === "text") return true;
   const [dx, dy] = item.offset ?? [0, 0];
   // Move the box into the item's own space, widened by half the line so its edge counts.
   const half = item.size / 2;

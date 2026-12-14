@@ -1,5 +1,15 @@
 import { getStroke, type StrokeOptions } from "perfect-freehand";
-import { RAINBOW, type FreehandTool, type Item, type Shape, type Stroke } from "./types";
+import {
+  RAINBOW,
+  TEXT_FONT,
+  TEXT_LINE_HEIGHT,
+  TEXT_WEIGHT,
+  type FreehandTool,
+  type Item,
+  type Shape,
+  type Stroke,
+  type TextItem,
+} from "./types";
 
 /** How each freehand tool shapes its line. Sizes are multiples of the chosen thickness. */
 const FREEHAND: Record<FreehandTool, { scale: number; alpha: number; options: StrokeOptions }> = {
@@ -82,6 +92,39 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, cached: boole
   ctx.restore();
 }
 
+/** The canvas font for text of the given size. */
+export function textFont(size: number): string {
+  return `${TEXT_WEIGHT} ${size}px ${TEXT_FONT}`;
+}
+
+/** The box text takes up when drawn at this size, measured with the canvas's own font engine. */
+export function measureText(ctx: CanvasRenderingContext2D, text: string, size: number): { width: number; height: number } {
+  ctx.save();
+  ctx.font = textFont(size);
+  const lines = text.split("\n");
+  const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  ctx.restore();
+  return { width: Math.ceil(width), height: Math.ceil(lines.length * size * TEXT_LINE_HEIGHT) };
+}
+
+function drawText(ctx: CanvasRenderingContext2D, item: TextItem): void {
+  const [x, y] = item.at;
+  ctx.globalAlpha = 1;
+  ctx.font = textFont(item.size);
+  ctx.textBaseline = "top";
+  if (item.color === RAINBOW) {
+    const gradient = ctx.createLinearGradient(x, y, x + Math.max(item.width, 1), y);
+    for (let i = 0; i <= 6; i++) gradient.addColorStop(i / 6, `hsl(${i * 60} 95% 55%)`);
+    ctx.fillStyle = gradient;
+  } else {
+    ctx.fillStyle = item.color;
+  }
+  const lineHeight = item.size * TEXT_LINE_HEIGHT;
+  // Lines sit in the middle of their line box, as they do in the text box used for typing.
+  const lead = (lineHeight - item.size) / 2;
+  item.text.split("\n").forEach((line, i) => ctx.fillText(line, x, y + lead + i * lineHeight));
+}
+
 function shapeStrokeStyle(ctx: CanvasRenderingContext2D, shape: Shape): string | CanvasGradient {
   if (shape.color !== RAINBOW) return shape.color;
   const [x0, y0] = shape.start;
@@ -133,18 +176,25 @@ function drawItem(ctx: CanvasRenderingContext2D, item: Item, cached: boolean): v
     ctx.translate(item.offset[0], item.offset[1]);
   }
   if (item.kind === "stroke") drawStroke(ctx, item, cached);
-  else drawShape(ctx, item);
+  else if (item.kind === "shape") drawShape(ctx, item);
+  else drawText(ctx, item);
   if (item.offset) ctx.restore();
   ctx.globalAlpha = 1;
 }
 
 /** Clears the canvas and paints all committed items, then the one being drawn. */
-export function renderScene(ctx: CanvasRenderingContext2D, items: readonly Item[], active: Item | null): void {
+export function renderScene(
+  ctx: CanvasRenderingContext2D,
+  items: readonly Item[],
+  active: Item | null,
+  /** An item left out, such as text being edited in its text box. */
+  hiddenId: number | null = null,
+): void {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.restore();
-  for (const item of items) drawItem(ctx, item, true);
+  for (const item of items) if (item.id !== hiddenId) drawItem(ctx, item, true);
   // Outlines of strokes no longer on screen (erased, cleared, undone) are let go.
   pathCache = nextPathCache;
   nextPathCache = new Map();
