@@ -7,7 +7,7 @@ export type Point = [x: number, y: number];
 
 export type FreehandTool = "pen" | "brush" | "highlighter";
 export type ShapeTool = "line" | "arrow" | "rect" | "ellipse";
-export type Tool = FreehandTool | ShapeTool | "eraser";
+export type Tool = FreehandTool | ShapeTool | "eraser" | "select";
 
 /** Special color value: the stroke cycles through hues along its length. */
 export const RAINBOW = "rainbow";
@@ -31,6 +31,11 @@ interface ItemBase {
   id: number;
   color: string;
   size: number;
+  /**
+   * How far the item was moved since it was drawn. Moving makes a new item object that shares
+   * the original points and only changes this, so a move costs a few bytes, not a copy of the line.
+   */
+  offset?: Point;
 }
 
 /** A freehand stroke stored as vector data, so it can be erased or selected later. */

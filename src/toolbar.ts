@@ -18,7 +18,7 @@ import {
 import { icons } from "./icons";
 import { loadToolState, saveToolState } from "./toolState";
 
-// Order matters: number keys 1-8 pick tools in this order while drawing.
+// Order matters: number keys 1-9 pick tools in this order while drawing.
 const TOOLS: { id: Tool; label: string }[] = [
   { id: "pen", label: "Pen" },
   { id: "brush", label: "Brush" },
@@ -28,6 +28,7 @@ const TOOLS: { id: Tool; label: string }[] = [
   { id: "rect", label: "Rectangle" },
   { id: "ellipse", label: "Ellipse" },
   { id: "eraser", label: "Eraser" },
+  { id: "select", label: "Select and move" },
 ];
 
 const COLORS: { value: string; label: string }[] = [
@@ -111,10 +112,10 @@ const sizeButtons = SIZES.map(({ value, label, dot }) => {
   return { value, el };
 });
 
-const ACTIONS: { id: Command | "settings"; label: string }[] = [
+const ACTIONS: { id: Exclude<Command, "delete" | "delete-selection"> | "settings"; label: string }[] = [
   { id: "undo", label: "Undo (Ctrl/Cmd+Z)" },
   { id: "redo", label: "Redo (Ctrl/Cmd+Shift+Z)" },
-  { id: "clear", label: "Clear all (Delete)" },
+  { id: "clear", label: "Clear all" },
   { id: "settings", label: "Settings" },
 ];
 for (const { id, label } of ACTIONS) {

@@ -39,3 +39,26 @@ body.drawing #board {
 body.drawing[data-tool="eraser"] #board {
   cursor: cell;
 }
+
+body.drawing[data-tool="select"] #board {
+  cursor: default;
+}
+
+/* The select tool's frame around the selection and its drag-select box. */
+#selection,
+#marquee {
+  position: fixed;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+#selection {
+  border: 1.5px dashed #007aff;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+
+#marquee {
+  border: 1px solid #007aff;
+  background: rgba(0, 122, 255, 0.1);
+}
