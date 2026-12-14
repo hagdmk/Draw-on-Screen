@@ -1,4 +1,4 @@
-import { constrainEnd } from "./core/geometry";
+import { constrainEnd, rectContains, rectFromPoints, topItemAt, touchesRect, unionBounds, type Rect } from "./core/geometry";
 import { applyOp, type SceneOp } from "./core/ops";
 import { renderScene } from "./core/render";
 import { Scene } from "./core/scene";
@@ -24,12 +24,29 @@ import { loadToolState } from "./toolState";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#board")!;
 const hud = document.querySelector<HTMLDivElement>("#hud")!;
+// The selection frame and the drag-select box are plain elements over the canvas, so they
+// cost no canvas memory and never end up in a saved image.
+const selectionBox = document.createElement("div");
+selectionBox.id = "selection";
+selectionBox.hidden = true;
+const marqueeBox = document.createElement("div");
+marqueeBox.id = "marquee";
+marqueeBox.hidden = true;
+canvas.after(selectionBox, marqueeBox);
 const ctx = canvas.getContext("2d")!;
 
 const scene = new Scene();
 let tool: ToolState = loadToolState();
 let drawing = false;
 let erasing = false;
+/**
+ * What the select tool is doing with the pointer: dragging the selection from `from`, or
+ * drawing a selection box from `from` (adding to the earlier selection `base` with Shift).
+ */
+let selectGesture:
+  | { kind: "move"; from: Point }
+  | { kind: "box"; from: Point; base: number[] }
+  | null = null;
 /** The pointer drawing in this window. The other overlays share the scene but not the gesture. */
 let gesturePointer: number | null = null;
 /** Set once a pen (Apple Pencil, S Pen) draws; from then on touches are a resting palm. */
@@ -45,7 +62,22 @@ function requestRender(): void {
   requestAnimationFrame(() => {
     frameRequested = false;
     renderScene(ctx, scene.items, scene.activeItem);
+    placeSelectionBox();
   });
+}
+
+/** Places an element over a box given in desktop coordinates. */
+function placeBox(el: HTMLElement, box: Rect | null): void {
+  el.hidden = !box;
+  if (!box) return;
+  el.style.left = `${(box.minX - geometry.x) / geometry.k}px`;
+  el.style.top = `${(box.minY - geometry.y) / geometry.k}px`;
+  el.style.width = `${(box.maxX - box.minX) / geometry.k}px`;
+  el.style.height = `${(box.maxY - box.minY) / geometry.k}px`;
+}
+
+function placeSelectionBox(): void {
+  placeBox(selectionBox, unionBounds(scene.selection));
 }
 
 /**
@@ -76,6 +108,9 @@ function applyDrawMode(on: boolean): void {
   scene.cancelItem();
   if (erasing) apply({ op: "erase-end" });
   erasing = false;
+  endSelectGesture();
+  // The selection belongs to this drawing session; leaving drawing mode lets go of it.
+  if (!on) scene.select([]);
   gesturePointer = null;
   requestRender();
 }
@@ -83,12 +118,23 @@ function applyDrawMode(on: boolean): void {
 function applyToolState(state: ToolState): void {
   tool = state;
   document.body.dataset.tool = state.tool;
+  // Every overlay gets the new tool, so each one drops the selection on its own.
+  if (state.tool !== "select" && scene.selection.length > 0) {
+    endSelectGesture();
+    scene.select([]);
+    requestRender();
+  }
 }
 
 function runCommand(command: Command): void {
+  // Every overlay runs commands itself, and the selection is shared, so all of them agree.
+  const selected = scene.selection.map((item) => item.id);
   if (command === "undo") scene.undo();
   else if (command === "redo") scene.redo();
-  else scene.clear();
+  else if (command === "clear") scene.clear();
+  else if (selected.length > 0) scene.deleteItems(selected);
+  // Delete with nothing selected clears everything, as it did before there was a select tool.
+  else if (command === "delete") scene.clear();
   requestRender();
 }
 
@@ -121,6 +167,70 @@ function eraserRadius(): number {
   return Math.max(tool.size * 1.5, 8) * geometry.k;
 }
 
+/** How close a click must be to a line to pick it; fingers get more room than a mouse or pen. */
+function pickRadius(event: PointerEvent): number {
+  return (event.pointerType === "touch" ? 14 : 6) * geometry.k;
+}
+
+function selectedIds(): number[] {
+  return scene.selection.map((item) => item.id);
+}
+
+function startSelectGesture(event: PointerEvent): void {
+  const point = toDesktop(event);
+  const hit = topItemAt(scene.items, point, pickRadius(event));
+  const ids = selectedIds();
+  if (event.shiftKey && hit) {
+    // Shift-click adds an item to the selection or takes it out.
+    apply({ op: "select", ids: ids.includes(hit.id) ? ids.filter((id) => id !== hit.id) : [...ids, hit.id] });
+    return;
+  }
+  const box = unionBounds(scene.selection);
+  if (hit || (box && rectContains(box, point))) {
+    // Dragging an item that isn't selected picks just that one and moves it straight away.
+    const moving = hit && !ids.includes(hit.id) ? [hit.id] : ids;
+    apply({ op: "select", ids: moving }, { op: "move-begin", ids: moving });
+    selectGesture = { kind: "move", from: point };
+    return;
+  }
+  const base = event.shiftKey ? ids : [];
+  if (!event.shiftKey && ids.length > 0) apply({ op: "select", ids: [] });
+  selectGesture = { kind: "box", from: point, base };
+}
+
+function continueSelectGesture(event: PointerEvent): void {
+  if (!selectGesture) return;
+  const point = toDesktop(event);
+  const dx = point[0] - selectGesture.from[0];
+  const dy = point[1] - selectGesture.from[1];
+  if (selectGesture.kind === "move") {
+    apply({ op: "move", dx, dy });
+    return;
+  }
+  const box = rectFromPoints(selectGesture.from, point);
+  placeBox(marqueeBox, box);
+  // Everything the box touches is picked while dragging, so the choice shows before letting go.
+  const picked = scene.items.filter((item) => touchesRect(item, box)).map((item) => item.id);
+  const ids = [...new Set([...selectGesture.base, ...picked])];
+  const current = selectedIds();
+  if (ids.length !== current.length || ids.some((id, i) => id !== current[i])) apply({ op: "select", ids });
+}
+
+function endSelectGesture(): void {
+  if (selectGesture?.kind === "move") apply({ op: "move-end" });
+  selectGesture = null;
+  marqueeBox.hidden = true;
+}
+
+/** With the select tool, shows a move cursor over anything that can be dragged. */
+function updateHoverCursor(event: PointerEvent): void {
+  if (tool.tool !== "select" || event.pointerType === "touch") return;
+  const point = toDesktop(event);
+  const box = unionBounds(scene.selection);
+  const over = (box && rectContains(box, point)) || topItemAt(scene.items, point, pickRadius(event));
+  canvas.style.cursor = over ? "move" : "";
+}
+
 canvas.addEventListener("pointerdown", (event) => {
   if (!drawing || event.button !== 0 || gesturePointer !== null) return;
   if (event.pointerType === "pen") penSeen = true;
@@ -130,7 +240,9 @@ canvas.addEventListener("pointerdown", (event) => {
   gesturePointer = event.pointerId;
   const point = toPoint(event);
   const style = { color: tool.color, size: strokeSize() };
-  if (tool.tool === "eraser") {
+  if (tool.tool === "select") {
+    startSelectGesture(event);
+  } else if (tool.tool === "eraser") {
     erasing = true;
     apply({ op: "erase-begin" }, { op: "erase", point: [point[0], point[1]], radius: eraserRadius() });
   } else if (isFreehandTool(tool.tool)) {
@@ -141,7 +253,12 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 canvas.addEventListener("pointermove", (event) => {
+  if (gesturePointer === null && drawing) updateHoverCursor(event);
   if (event.pointerId !== gesturePointer) return;
+  if (selectGesture) {
+    continueSelectGesture(event);
+    return;
+  }
   if (erasing) {
     apply({ op: "erase", point: toDesktop(event), radius: eraserRadius() });
     return;
@@ -162,7 +279,9 @@ canvas.addEventListener("pointermove", (event) => {
 const finishGesture = (event: PointerEvent) => {
   if (event.pointerId !== gesturePointer) return;
   gesturePointer = null;
-  if (erasing) {
+  if (selectGesture) {
+    endSelectGesture();
+  } else if (erasing) {
     erasing = false;
     apply({ op: "erase-end" });
   } else if (scene.activeItem) {
@@ -179,7 +298,8 @@ if (!inDesktopApp) {
     const mod = event.ctrlKey || event.metaKey;
     if (mod && event.key.toLowerCase() === "z") runCommand(event.shiftKey ? "redo" : "undo");
     else if (mod && event.key.toLowerCase() === "y") runCommand("redo");
-    else if (event.key === "Delete") runCommand("clear");
+    else if (event.key === "Delete") runCommand("delete");
+    else if (event.key === "Backspace") runCommand("delete-selection");
   });
 }
 
