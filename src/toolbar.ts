@@ -18,7 +18,7 @@ import {
 import { icons } from "./icons";
 import { loadToolState, saveToolState } from "./toolState";
 
-// Order matters: number keys 1-9 pick tools in this order while drawing.
+// Order matters: number keys 1-9 and 0 pick tools in this order while drawing.
 const TOOLS: { id: Tool; label: string }[] = [
   { id: "pen", label: "Pen" },
   { id: "brush", label: "Brush" },
@@ -29,6 +29,7 @@ const TOOLS: { id: Tool; label: string }[] = [
   { id: "ellipse", label: "Ellipse" },
   { id: "eraser", label: "Eraser" },
   { id: "select", label: "Select and move" },
+  { id: "text", label: "Text" },
 ];
 
 const COLORS: { value: string; label: string }[] = [
@@ -82,7 +83,7 @@ function selectTool(id: Tool): void {
 }
 
 const toolButtons = TOOLS.map(({ id, label }, index) => {
-  const el = button("icon-button", `${label} (${index + 1})`, icons[id]);
+  const el = button("icon-button", `${label} (${(index + 1) % 10})`, icons[id]);
   el.addEventListener("click", () => selectTool(id));
   $("#tools").append(el);
   return { id, el };
