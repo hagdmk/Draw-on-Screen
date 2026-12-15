@@ -20,11 +20,16 @@
 
 .PARAMETER PublisherDisplayName
   Partner Center > Product identity > Package/Properties/PublisherDisplayName
+
+.PARAMETER DisplayName
+  The app name reserved in Partner Center (Product management > Manage app name reservations).
+  The Store rejects a package whose name is not reserved for the app.
 #>
 param(
   [Parameter(Mandatory)] [string] $IdentityName,
   [Parameter(Mandatory)] [string] $Publisher,
-  [Parameter(Mandatory)] [string] $PublisherDisplayName
+  [Parameter(Mandatory)] [string] $PublisherDisplayName,
+  [string] $DisplayName = "Draw on Screen"
 )
 
 $ErrorActionPreference = "Stop"
@@ -56,6 +61,7 @@ $manifest = (Get-Content (Join-Path $root "src-tauri/msix/AppxManifest.xml") -Ra
   Replace('$IDENTITY_NAME$', (Escape $IdentityName)).
   Replace('$PUBLISHER$', (Escape $Publisher)).
   Replace('$PUBLISHER_DISPLAY_NAME$', (Escape $PublisherDisplayName)).
+  Replace('$DISPLAY_NAME$', (Escape $DisplayName)).
   Replace('$VERSION$', $version)
 [IO.File]::WriteAllText((Join-Path $pkg "AppxManifest.xml"), $manifest)
 
