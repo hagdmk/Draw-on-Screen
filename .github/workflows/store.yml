@@ -1,0 +1,51 @@
+name: Microsoft Store package
+
+# Run by hand (Actions > Microsoft Store package > Run workflow) to build the MSIX to upload
+# to Partner Center. The identity comes from repository variables (Settings > Secrets and
+# variables > Actions > Variables), copied from Partner Center > Product identity:
+#   STORE_IDENTITY_NAME, STORE_PUBLISHER, STORE_PUBLISHER_DISPLAY_NAME
+# and STORE_DISPLAY_NAME, the app name reserved there (optional, "Draw on Screen" if unset).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - name: Check the Partner Center identity is set
+        shell: pwsh
+        env:
+          NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          DISPLAY: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          if (-not $env:NAME -or -not $env:PUBLISHER -or -not $env:DISPLAY) {
+            throw "Set STORE_IDENTITY_NAME, STORE_PUBLISHER and STORE_PUBLISHER_DISPLAY_NAME under Settings > Secrets and variables > Actions > Variables."
+          }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npx tauri build --no-bundle
+      - name: Pack
+        shell: pwsh
+        env:
+          NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          DISPLAY: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+          APP_NAME: ${{ vars.STORE_DISPLAY_NAME || 'Draw on Screen' }}
+        run: ./scripts/build-msix.ps1 -IdentityName $env:NAME -Publisher $env:PUBLISHER -PublisherDisplayName $env:DISPLAY -DisplayName $env:APP_NAME
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-msix
+          path: out/msix/*.msix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msix-unpacked-for-local-test
+          path: out/msix/package
